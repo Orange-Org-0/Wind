@@ -5,9 +5,13 @@ Shader "Wind"
 	Properties
 	{
 		_WindNoiseSpeed( "WindNoiseSpeed", Range( 0, 3 ) ) = 0
+		[HideInInspector] _TrunkBendDirection( "_TrunkBendDirection", Vector ) = ( 0, 0, 0, 0 )
+		[HideInInspector] _BranchBendDirection( "_BranchBendDirection", Vector ) = ( 0, 0, 0, 0 )
 		_WindNoiseScale( "WindNoiseScale", Range( 0, 1 ) ) = 0
-		_HWBakeSize( "HWBakeSize", Vector ) = ( 0, 0, 0, 0 )
-		_HWBakeMin( "HWBakeMin", Vector ) = ( 0, 0, 0, 0 )
+		[HideInInspector] _HWBakeSize( "HWBakeSize", Vector ) = ( 0, 0, 0, 0 )
+		[HideInInspector] _TrunkBendStrength( "_TrunkBendStrength", Float ) = 0
+		[HideInInspector] _BranchBendStrength( "_BranchBendStrength", Float ) = 0
+		[HideInInspector] _HWBakeMin( "HWBakeMin", Vector ) = ( 0, 0, 0, 0 )
 
 		[HideInInspector] _RenderQueueType("Render Queue Type", Float) = 1
 		[HideInInspector][ToggleUI] _AddPrecomputedVelocity("Add Precomputed Velocity", Float) = 1
@@ -284,10 +288,14 @@ Shader "Wind"
 			#endif
 
 			CBUFFER_START( UnityPerMaterial )
+			float3 _TrunkBendDirection;
+			float3 _BranchBendDirection;
 			float3 _HWBakeSize;
 			float3 _HWBakeMin;
 			float _WindNoiseSpeed;
 			float _WindNoiseScale;
+			float _TrunkBendStrength;
+			float _BranchBendStrength;
 			float4 _EmissionColor;
 			float _RenderQueueType;
 			#ifdef _ADD_PRECOMPUTED_VELOCITY
@@ -344,9 +352,7 @@ Shader "Wind"
 			#endif
 			CBUFFER_END
 
-			float3 _BendDirection;
-			float _BendStrength;
-
+			
 
 			#include "Packages/com.unity.render-pipelines.high-definition/Runtime/Material/Material.hlsl"
 			#include_with_pragmas "Packages/com.unity.render-pipelines.high-definition/Runtime/Material/Unlit/Unlit.hlsl"
@@ -512,15 +518,17 @@ Shader "Wind"
 				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO( o );
 
 				float3 PositionOS12 = inputMesh.positionOS;
-				float3 DirectionWS12 = _BendDirection;
+				float BranchWeight31 = inputMesh.ase_color.a;
+				float3 lerpResult67 = lerp( _TrunkBendDirection , _BranchBendDirection , BranchWeight31);
+				float3 DirectionWS12 = lerpResult67;
 				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
 				float2 appendResult17 = (float2(0.0 , mulTime16));
 				float simplePerlin2D18 = snoise( appendResult17*_WindNoiseScale );
 				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
-				float temp_output_22_0 = ( _BendStrength * 0.3 );
-				float BendStrength26 = (  (-temp_output_22_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_22_0 - -temp_output_22_0 ) / ( 1.0 - 0.0 ) ) + _BendStrength );
+				float lerpResult65 = lerp( _TrunkBendStrength , _BranchBendStrength , BranchWeight31);
+				float temp_output_22_0 = ( lerpResult65 * 0.2 );
+				float BendStrength26 = (  (-temp_output_22_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_22_0 - -temp_output_22_0 ) / ( 1.0 - 0.0 ) ) + lerpResult65 );
 				float Strength12 = BendStrength26;
-				float BranchWeight31 = inputMesh.ase_color.a;
 				float BranchWeight12 = BranchWeight31;
 				float3 appendResult30 = (float3(inputMesh.ase_color.r , inputMesh.ase_color.g , inputMesh.ase_color.b));
 				float3 PivotOS37 = ( ( appendResult30 * _HWBakeSize ) + _HWBakeMin );
@@ -867,10 +875,14 @@ Shader "Wind"
 			};
 
 			CBUFFER_START( UnityPerMaterial )
+			float3 _TrunkBendDirection;
+			float3 _BranchBendDirection;
 			float3 _HWBakeSize;
 			float3 _HWBakeMin;
 			float _WindNoiseSpeed;
 			float _WindNoiseScale;
+			float _TrunkBendStrength;
+			float _BranchBendStrength;
 			float4 _EmissionColor;
 			float _RenderQueueType;
 			#ifdef _ADD_PRECOMPUTED_VELOCITY
@@ -927,9 +939,7 @@ Shader "Wind"
 			#endif
 			CBUFFER_END
 
-			float3 _BendDirection;
-			float _BendStrength;
-
+			
 
 			#include "Packages/com.unity.render-pipelines.high-definition/Runtime/Debug/DebugDisplay.hlsl"
 			#include "Packages/com.unity.render-pipelines.high-definition/Runtime/Material/Material.hlsl"
@@ -1026,15 +1036,17 @@ Shader "Wind"
 				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO( o );
 
 				float3 PositionOS12 = inputMesh.positionOS;
-				float3 DirectionWS12 = _BendDirection;
+				float BranchWeight31 = inputMesh.ase_color.a;
+				float3 lerpResult67 = lerp( _TrunkBendDirection , _BranchBendDirection , BranchWeight31);
+				float3 DirectionWS12 = lerpResult67;
 				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
 				float2 appendResult17 = (float2(0.0 , mulTime16));
 				float simplePerlin2D18 = snoise( appendResult17*_WindNoiseScale );
 				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
-				float temp_output_22_0 = ( _BendStrength * 0.3 );
-				float BendStrength26 = (  (-temp_output_22_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_22_0 - -temp_output_22_0 ) / ( 1.0 - 0.0 ) ) + _BendStrength );
+				float lerpResult65 = lerp( _TrunkBendStrength , _BranchBendStrength , BranchWeight31);
+				float temp_output_22_0 = ( lerpResult65 * 0.2 );
+				float BendStrength26 = (  (-temp_output_22_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_22_0 - -temp_output_22_0 ) / ( 1.0 - 0.0 ) ) + lerpResult65 );
 				float Strength12 = BendStrength26;
-				float BranchWeight31 = inputMesh.ase_color.a;
 				float BranchWeight12 = BranchWeight31;
 				float3 appendResult30 = (float3(inputMesh.ase_color.r , inputMesh.ase_color.g , inputMesh.ase_color.b));
 				float3 PivotOS37 = ( ( appendResult30 * _HWBakeSize ) + _HWBakeMin );
@@ -1305,10 +1317,14 @@ Shader "Wind"
 			#endif
 
 			CBUFFER_START( UnityPerMaterial )
+			float3 _TrunkBendDirection;
+			float3 _BranchBendDirection;
 			float3 _HWBakeSize;
 			float3 _HWBakeMin;
 			float _WindNoiseSpeed;
 			float _WindNoiseScale;
+			float _TrunkBendStrength;
+			float _BranchBendStrength;
 			float4 _EmissionColor;
 			float _RenderQueueType;
 			#ifdef _ADD_PRECOMPUTED_VELOCITY
@@ -1365,9 +1381,7 @@ Shader "Wind"
 			#endif
 			CBUFFER_END
 
-			float3 _BendDirection;
-			float _BendStrength;
-
+			
 
             #include "Packages/com.unity.render-pipelines.high-definition/Runtime/Debug/DebugDisplay.hlsl"
 			#include "Packages/com.unity.render-pipelines.high-definition/Runtime/Material/Material.hlsl"
@@ -1497,15 +1511,17 @@ Shader "Wind"
 				UNITY_TRANSFER_INSTANCE_ID( inputMesh, o );
 
 				float3 PositionOS12 = inputMesh.positionOS;
-				float3 DirectionWS12 = _BendDirection;
+				float BranchWeight31 = inputMesh.ase_color.a;
+				float3 lerpResult67 = lerp( _TrunkBendDirection , _BranchBendDirection , BranchWeight31);
+				float3 DirectionWS12 = lerpResult67;
 				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
 				float2 appendResult17 = (float2(0.0 , mulTime16));
 				float simplePerlin2D18 = snoise( appendResult17*_WindNoiseScale );
 				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
-				float temp_output_22_0 = ( _BendStrength * 0.3 );
-				float BendStrength26 = (  (-temp_output_22_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_22_0 - -temp_output_22_0 ) / ( 1.0 - 0.0 ) ) + _BendStrength );
+				float lerpResult65 = lerp( _TrunkBendStrength , _BranchBendStrength , BranchWeight31);
+				float temp_output_22_0 = ( lerpResult65 * 0.2 );
+				float BendStrength26 = (  (-temp_output_22_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_22_0 - -temp_output_22_0 ) / ( 1.0 - 0.0 ) ) + lerpResult65 );
 				float Strength12 = BendStrength26;
-				float BranchWeight31 = inputMesh.ase_color.a;
 				float BranchWeight12 = BranchWeight31;
 				float3 appendResult30 = (float3(inputMesh.ase_color.r , inputMesh.ase_color.g , inputMesh.ase_color.b));
 				float3 PivotOS37 = ( ( appendResult30 * _HWBakeSize ) + _HWBakeMin );
@@ -1749,10 +1765,14 @@ Shader "Wind"
 			int _PassValue;
 
 			CBUFFER_START( UnityPerMaterial )
+			float3 _TrunkBendDirection;
+			float3 _BranchBendDirection;
 			float3 _HWBakeSize;
 			float3 _HWBakeMin;
 			float _WindNoiseSpeed;
 			float _WindNoiseScale;
+			float _TrunkBendStrength;
+			float _BranchBendStrength;
 			float4 _EmissionColor;
 			float _RenderQueueType;
 			#ifdef _ADD_PRECOMPUTED_VELOCITY
@@ -1809,9 +1829,7 @@ Shader "Wind"
 			#endif
 			CBUFFER_END
 
-			float3 _BendDirection;
-			float _BendStrength;
-
+			
 
 			#include "Packages/com.unity.render-pipelines.high-definition/Runtime/ShaderLibrary/PickingSpaceTransforms.hlsl"
 			#include "Packages/com.unity.render-pipelines.high-definition/Runtime/Debug/DebugDisplay.hlsl"
@@ -1929,15 +1947,17 @@ Shader "Wind"
 				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO( o );
 
 				float3 PositionOS12 = inputMesh.positionOS;
-				float3 DirectionWS12 = _BendDirection;
+				float BranchWeight31 = inputMesh.ase_color.a;
+				float3 lerpResult67 = lerp( _TrunkBendDirection , _BranchBendDirection , BranchWeight31);
+				float3 DirectionWS12 = lerpResult67;
 				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
 				float2 appendResult17 = (float2(0.0 , mulTime16));
 				float simplePerlin2D18 = snoise( appendResult17*_WindNoiseScale );
 				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
-				float temp_output_22_0 = ( _BendStrength * 0.3 );
-				float BendStrength26 = (  (-temp_output_22_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_22_0 - -temp_output_22_0 ) / ( 1.0 - 0.0 ) ) + _BendStrength );
+				float lerpResult65 = lerp( _TrunkBendStrength , _BranchBendStrength , BranchWeight31);
+				float temp_output_22_0 = ( lerpResult65 * 0.2 );
+				float BendStrength26 = (  (-temp_output_22_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_22_0 - -temp_output_22_0 ) / ( 1.0 - 0.0 ) ) + lerpResult65 );
 				float Strength12 = BendStrength26;
-				float BranchWeight31 = inputMesh.ase_color.a;
 				float BranchWeight12 = BranchWeight31;
 				float3 appendResult30 = (float3(inputMesh.ase_color.r , inputMesh.ase_color.g , inputMesh.ase_color.b));
 				float3 PivotOS37 = ( ( appendResult30 * _HWBakeSize ) + _HWBakeMin );
@@ -2168,10 +2188,14 @@ Shader "Wind"
             #include "Packages/com.unity.shadergraph/ShaderGraphLibrary/Functions.hlsl"
 
 			CBUFFER_START( UnityPerMaterial )
+			float3 _TrunkBendDirection;
+			float3 _BranchBendDirection;
 			float3 _HWBakeSize;
 			float3 _HWBakeMin;
 			float _WindNoiseSpeed;
 			float _WindNoiseScale;
+			float _TrunkBendStrength;
+			float _BranchBendStrength;
 			float4 _EmissionColor;
 			float _RenderQueueType;
 			#ifdef _ADD_PRECOMPUTED_VELOCITY
@@ -2228,9 +2252,7 @@ Shader "Wind"
 			#endif
 			CBUFFER_END
 
-			float3 _BendDirection;
-			float _BendStrength;
-
+			
 
 			#include "Packages/com.unity.render-pipelines.high-definition/Runtime/Debug/DebugDisplay.hlsl"
 			#include "Packages/com.unity.render-pipelines.high-definition/Runtime/Material/Material.hlsl"
@@ -2352,15 +2374,17 @@ Shader "Wind"
 				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO( o );
 
 				float3 PositionOS12 = inputMesh.positionOS;
-				float3 DirectionWS12 = _BendDirection;
+				float BranchWeight31 = inputMesh.ase_color.a;
+				float3 lerpResult67 = lerp( _TrunkBendDirection , _BranchBendDirection , BranchWeight31);
+				float3 DirectionWS12 = lerpResult67;
 				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
 				float2 appendResult17 = (float2(0.0 , mulTime16));
 				float simplePerlin2D18 = snoise( appendResult17*_WindNoiseScale );
 				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
-				float temp_output_22_0 = ( _BendStrength * 0.3 );
-				float BendStrength26 = (  (-temp_output_22_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_22_0 - -temp_output_22_0 ) / ( 1.0 - 0.0 ) ) + _BendStrength );
+				float lerpResult65 = lerp( _TrunkBendStrength , _BranchBendStrength , BranchWeight31);
+				float temp_output_22_0 = ( lerpResult65 * 0.2 );
+				float BendStrength26 = (  (-temp_output_22_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_22_0 - -temp_output_22_0 ) / ( 1.0 - 0.0 ) ) + lerpResult65 );
 				float Strength12 = BendStrength26;
-				float BranchWeight31 = inputMesh.ase_color.a;
 				float BranchWeight12 = BranchWeight31;
 				float3 appendResult30 = (float3(inputMesh.ase_color.r , inputMesh.ase_color.g , inputMesh.ase_color.b));
 				float3 PivotOS37 = ( ( appendResult30 * _HWBakeSize ) + _HWBakeMin );
@@ -2615,10 +2639,14 @@ Shader "Wind"
             #include "Packages/com.unity.shadergraph/ShaderGraphLibrary/Functions.hlsl"
 
 			CBUFFER_START( UnityPerMaterial )
+			float3 _TrunkBendDirection;
+			float3 _BranchBendDirection;
 			float3 _HWBakeSize;
 			float3 _HWBakeMin;
 			float _WindNoiseSpeed;
 			float _WindNoiseScale;
+			float _TrunkBendStrength;
+			float _BranchBendStrength;
 			float4 _EmissionColor;
 			float _RenderQueueType;
 			#ifdef _ADD_PRECOMPUTED_VELOCITY
@@ -2675,9 +2703,7 @@ Shader "Wind"
 			#endif
 			CBUFFER_END
 
-			float3 _BendDirection;
-			float _BendStrength;
-
+			
 
 			#include "Packages/com.unity.render-pipelines.high-definition/Runtime/Debug/DebugDisplay.hlsl"
 			#include "Packages/com.unity.render-pipelines.high-definition/Runtime/Material/Material.hlsl"
@@ -2803,15 +2829,17 @@ Shader "Wind"
 				float4 _TimeParameters = float4( timeParameters, 0 );
 
 				float3 PositionOS12 = inputMesh.positionOS;
-				float3 DirectionWS12 = _BendDirection;
+				float BranchWeight31 = inputMesh.ase_color.a;
+				float3 lerpResult67 = lerp( _TrunkBendDirection , _BranchBendDirection , BranchWeight31);
+				float3 DirectionWS12 = lerpResult67;
 				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
 				float2 appendResult17 = (float2(0.0 , mulTime16));
 				float simplePerlin2D18 = snoise( appendResult17*_WindNoiseScale );
 				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
-				float temp_output_22_0 = ( _BendStrength * 0.3 );
-				float BendStrength26 = (  (-temp_output_22_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_22_0 - -temp_output_22_0 ) / ( 1.0 - 0.0 ) ) + _BendStrength );
+				float lerpResult65 = lerp( _TrunkBendStrength , _BranchBendStrength , BranchWeight31);
+				float temp_output_22_0 = ( lerpResult65 * 0.2 );
+				float BendStrength26 = (  (-temp_output_22_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_22_0 - -temp_output_22_0 ) / ( 1.0 - 0.0 ) ) + lerpResult65 );
 				float Strength12 = BendStrength26;
-				float BranchWeight31 = inputMesh.ase_color.a;
 				float BranchWeight12 = BranchWeight31;
 				float3 appendResult30 = (float3(inputMesh.ase_color.r , inputMesh.ase_color.g , inputMesh.ase_color.b));
 				float3 PivotOS37 = ( ( appendResult30 * _HWBakeSize ) + _HWBakeMin );
@@ -3186,10 +3214,14 @@ Shader "Wind"
 			float4 _SelectionID;
 
             CBUFFER_START( UnityPerMaterial )
+			float3 _TrunkBendDirection;
+			float3 _BranchBendDirection;
 			float3 _HWBakeSize;
 			float3 _HWBakeMin;
 			float _WindNoiseSpeed;
 			float _WindNoiseScale;
+			float _TrunkBendStrength;
+			float _BranchBendStrength;
 			float4 _EmissionColor;
 			float _RenderQueueType;
 			#ifdef _ADD_PRECOMPUTED_VELOCITY
@@ -3246,9 +3278,7 @@ Shader "Wind"
 			#endif
 			CBUFFER_END
 
-			float3 _BendDirection;
-			float _BendStrength;
-
+			
 
             #include "Packages/com.unity.render-pipelines.high-definition/Runtime/ShaderLibrary/PickingSpaceTransforms.hlsl"
 			#include "Packages/com.unity.render-pipelines.high-definition/Runtime/Debug/DebugDisplay.hlsl"
@@ -3376,15 +3406,17 @@ Shader "Wind"
 				UNITY_TRANSFER_INSTANCE_ID(inputMesh, o );
 
 				float3 PositionOS12 = inputMesh.positionOS;
-				float3 DirectionWS12 = _BendDirection;
+				float BranchWeight31 = inputMesh.ase_color.a;
+				float3 lerpResult67 = lerp( _TrunkBendDirection , _BranchBendDirection , BranchWeight31);
+				float3 DirectionWS12 = lerpResult67;
 				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
 				float2 appendResult17 = (float2(0.0 , mulTime16));
 				float simplePerlin2D18 = snoise( appendResult17*_WindNoiseScale );
 				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
-				float temp_output_22_0 = ( _BendStrength * 0.3 );
-				float BendStrength26 = (  (-temp_output_22_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_22_0 - -temp_output_22_0 ) / ( 1.0 - 0.0 ) ) + _BendStrength );
+				float lerpResult65 = lerp( _TrunkBendStrength , _BranchBendStrength , BranchWeight31);
+				float temp_output_22_0 = ( lerpResult65 * 0.2 );
+				float BendStrength26 = (  (-temp_output_22_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_22_0 - -temp_output_22_0 ) / ( 1.0 - 0.0 ) ) + lerpResult65 );
 				float Strength12 = BendStrength26;
-				float BranchWeight31 = inputMesh.ase_color.a;
 				float BranchWeight12 = BranchWeight31;
 				float3 appendResult30 = (float3(inputMesh.ase_color.r , inputMesh.ase_color.g , inputMesh.ase_color.b));
 				float3 PivotOS37 = ( ( appendResult30 * _HWBakeSize ) + _HWBakeMin );
@@ -3693,42 +3725,48 @@ Shader "Wind"
 }
 /*ASEBEGIN
 Version=19914
-{"type":"AmplifyShaderEditor.CommentaryNode, AmplifyShaderEditor","id":25,"pos":[-3672,424],"params":["Inherit","False","2406.539","682.5437","Comment","11","21","24","20","22","23","19","18","17","16","15","26","Strength","1,1,1,1","0","0"]}
-{"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":15,"pos":[-3624,480],"params":["Inherit","False","Property","_WindNoiseSpeed","WindNoiseSpeed","0","0","Create","True","0","0","0","False","0","False","Object","-1","","0","0","0","3","0","1","FLOAT","0"]}
-{"type":"AmplifyShaderEditor.SimpleTimeNode, AmplifyShaderEditor","id":16,"pos":[-3272,480],"params":["Inherit","False","1","0","FLOAT","1","False","5","FLOAT","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4"]}
-{"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":21,"pos":[-2648,920],"params":["Inherit","False","Global","_BendStrength","_BendStrength","2","0","Create","True","0","0","0","False","0","False","Object","-1","","0","0","0","0","0","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.CommentaryNode, AmplifyShaderEditor","id":25,"pos":[-4256,-248],"params":["Inherit","False","2528.772","1035.139","Comment","14","65","64","21","26","24","20","23","18","22","19","17","16","15","66","Strength","1,1,1,1","0","0"]}
+{"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":15,"pos":[-4208,-192],"params":["Inherit","False","Property","_WindNoiseSpeed","WindNoiseSpeed","0","0","Create","True","0","0","0","False","0","False","Object","-1","","0","0","0","3","0","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":64,"pos":[-3584,248],"params":["Inherit","False","Property","_TrunkBendStrength","_TrunkBendStrength","5","1","[HideInInspector]","Create","True","0","0","0","False","0","False","Object","-1","","0","0","0","0","0","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":21,"pos":[-3592,328],"params":["Inherit","False","Property","_BranchBendStrength","_BranchBendStrength","6","1","[HideInInspector]","Create","True","0","0","0","False","0","False","Object","-1","","0","0","0","0","0","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":66,"pos":[-3520,440],"params":["Inherit","False","31","BranchWeight","1","0","OBJECT","","False","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.SimpleTimeNode, AmplifyShaderEditor","id":16,"pos":[-3856,-192],"params":["Inherit","False","1","0","FLOAT","1","False","5","FLOAT","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4"]}
+{"type":"AmplifyShaderEditor.LerpOp, AmplifyShaderEditor","id":65,"pos":[-3224,272],"params":["Inherit","False","3","0","FLOAT","0","False","1","FLOAT","0","False","2","FLOAT","0","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.CommentaryNode, AmplifyShaderEditor","id":52,"pos":[-3626,1318],"params":["Inherit","False","2033.498","1378.691","Comment","17","50","49","44","42","40","38","39","43","41","37","36","35","34","32","31","30","28","ProcessModel","1,1,1,1","0","0"]}
-{"type":"AmplifyShaderEditor.DynamicAppendNode, AmplifyShaderEditor","id":17,"pos":[-2968,536],"params":["Inherit","False","FLOAT2","4","0","FLOAT","0","False","1","FLOAT","0","False","2","FLOAT","0","False","3","FLOAT","0","False","1","FLOAT2","0"]}
-{"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":19,"pos":[-3008,688],"params":["Inherit","False","Property","_WindNoiseScale","WindNoiseScale","1","0","Create","True","0","0","0","False","0","False","Object","-1","","0","0","0","1","0","1","FLOAT","0"]}
-{"type":"AmplifyShaderEditor.SimpleMultiplyOpNode, AmplifyShaderEditor","id":22,"pos":[-2416,800],"params":["Inherit","False","2","2","0","FLOAT","0","False","1","FLOAT","0.3","False","1","FLOAT","0"]}
-{"type":"AmplifyShaderEditor.NoiseGeneratorNode, AmplifyShaderEditor","id":18,"pos":[-2728,568],"params":["Inherit","False","Simplex2D","True","False","2","0","FLOAT2","0,0","False","1","FLOAT","1","False","1","FLOAT","0"]}
-{"type":"AmplifyShaderEditor.NegateNode, AmplifyShaderEditor","id":23,"pos":[-2224,712],"params":["Inherit","False","1","0","FLOAT","0","False","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.DynamicAppendNode, AmplifyShaderEditor","id":17,"pos":[-3552,-136],"params":["Inherit","False","FLOAT2","4","0","FLOAT","0","False","1","FLOAT","0","False","2","FLOAT","0","False","3","FLOAT","0","False","1","FLOAT2","0"]}
+{"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":19,"pos":[-3592,16],"params":["Inherit","False","Property","_WindNoiseScale","WindNoiseScale","3","0","Create","True","0","0","0","False","0","False","Object","-1","","0","0","0","1","0","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.SimpleMultiplyOpNode, AmplifyShaderEditor","id":22,"pos":[-3024,104],"params":["Inherit","False","2","2","0","FLOAT","0","False","1","FLOAT","0.2","False","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.NoiseGeneratorNode, AmplifyShaderEditor","id":18,"pos":[-3312,-104],"params":["Inherit","False","Simplex2D","True","False","2","0","FLOAT2","0,0","False","1","FLOAT","1","False","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.NegateNode, AmplifyShaderEditor","id":23,"pos":[-2808,40],"params":["Inherit","False","1","0","FLOAT","0","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.DynamicAppendNode, AmplifyShaderEditor","id":30,"pos":[-2960,1520],"params":["Inherit","False","FLOAT3","4","0","FLOAT","0","False","1","FLOAT","0","False","2","FLOAT","0","False","3","FLOAT","0","False","1","FLOAT3","0"]}
-{"type":"AmplifyShaderEditor.Vector3Node, AmplifyShaderEditor","id":34,"pos":[-3056,1792],"params":["Inherit","False","Property","_HWBakeSize","HWBakeSize","2","0","Create","True","0","0","0","False","0","False","Object","-1","","0,0,0","0,0,0","0","4","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3"]}
-{"type":"AmplifyShaderEditor.TFHCRemapNode, AmplifyShaderEditor","id":20,"pos":[-2008,632],"params":["Inherit","False","5","0","FLOAT","0","False","1","FLOAT","0","False","2","FLOAT","1","False","3","FLOAT","0","False","4","FLOAT","1","False","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.Vector3Node, AmplifyShaderEditor","id":34,"pos":[-3056,1792],"params":["Inherit","False","Property","_HWBakeSize","HWBakeSize","4","1","[HideInInspector]","Create","True","0","0","0","False","0","False","Object","-1","","0,0,0","0,0,0","0","4","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3"]}
+{"type":"AmplifyShaderEditor.TFHCRemapNode, AmplifyShaderEditor","id":20,"pos":[-2592,-40],"params":["Inherit","False","5","0","FLOAT","0","False","1","FLOAT","0","False","2","FLOAT","1","False","3","FLOAT","0","False","4","FLOAT","1","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.SimpleMultiplyOpNode, AmplifyShaderEditor","id":32,"pos":[-2736,1576],"params":["Inherit","False","2","2","0","FLOAT3","0,0,0","False","1","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
-{"type":"AmplifyShaderEditor.Vector3Node, AmplifyShaderEditor","id":35,"pos":[-2720,1776],"params":["Inherit","False","Property","_HWBakeMin","HWBakeMin","3","0","Create","True","0","0","0","False","0","False","Object","-1","","0,0,0","0,0,0","0","4","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3"]}
-{"type":"AmplifyShaderEditor.SimpleAddOpNode, AmplifyShaderEditor","id":24,"pos":[-1744,672],"params":["Inherit","False","2","2","0","FLOAT","0","False","1","FLOAT","0","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.VertexColorNode, AmplifyShaderEditor","id":28,"pos":[-3232,1528],"params":["Inherit","False","0","5","COLOR","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4"]}
+{"type":"AmplifyShaderEditor.Vector3Node, AmplifyShaderEditor","id":35,"pos":[-2720,1776],"params":["Inherit","False","Property","_HWBakeMin","HWBakeMin","7","1","[HideInInspector]","Create","True","0","0","0","False","0","False","Object","-1","","0,0,0","0,0,0","0","4","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3"]}
+{"type":"AmplifyShaderEditor.SimpleAddOpNode, AmplifyShaderEditor","id":24,"pos":[-2328,0],"params":["Inherit","False","2","2","0","FLOAT","0","False","1","FLOAT","0","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.SimpleAddOpNode, AmplifyShaderEditor","id":36,"pos":[-2232,1640],"params":["Inherit","False","2","2","0","FLOAT3","0,0,0","False","1","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.SimpleAddOpNode, AmplifyShaderEditor","id":49,"pos":[-2520,1888],"params":["Inherit","False","2","2","0","FLOAT","0","False","1","FLOAT","0","False","1","FLOAT","0"]}
-{"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":26,"pos":[-1560,712],"params":["Inherit","False","BendStrength","-1","True","1","0","FLOAT","0","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":31,"pos":[-3016,1648],"params":["Inherit","False","BranchWeight","-1","True","1","0","FLOAT","0","False","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":26,"pos":[-2144,40],"params":["Inherit","False","BendStrength","-1","True","1","0","FLOAT","0","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":37,"pos":[-2072,1648],"params":["Inherit","False","PivotOS","-1","True","1","0","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":50,"pos":[-2384,1920],"params":["Inherit","False","TrunkHeight","-1","True","1","0","FLOAT","0","False","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":68,"pos":[-1464,464],"params":["Inherit","False","31","BranchWeight","1","0","OBJECT","","False","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.Vector3Node, AmplifyShaderEditor","id":63,"pos":[-1440,152],"params":["Inherit","False","Property","_TrunkBendDirection","_TrunkBendDirection","1","1","[HideInInspector]","Create","True","0","0","0","False","0","False","Object","-1","","0,0,0","0,0,0","0","4","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3"]}
+{"type":"AmplifyShaderEditor.Vector3Node, AmplifyShaderEditor","id":14,"pos":[-1496,296],"params":["Inherit","False","Property","_BranchBendDirection","_BranchBendDirection","2","1","[HideInInspector]","Create","True","0","0","0","False","0","False","Object","-1","","0,0,0","0,0,0","0","4","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3"]}
 {"type":"AmplifyShaderEditor.PosVertexDataNode, AmplifyShaderEditor","id":13,"pos":[-752,-40],"params":["Inherit","False","0","0","5","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4"]}
-{"type":"AmplifyShaderEditor.Vector3Node, AmplifyShaderEditor","id":14,"pos":[-808,128],"params":["Inherit","False","Global","_BendDirection","_BendDirection","0","0","Create","True","0","0","0","False","0","False","Object","-1","","0,0,0","0,0,0","0","4","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3"]}
-{"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":27,"pos":[-800,280],"params":["Inherit","False","26","BendStrength","1","0","OBJECT","","False","1","FLOAT","0"]}
-{"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":46,"pos":[-816,360],"params":["Inherit","False","31","BranchWeight","1","0","OBJECT","","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":47,"pos":[-719.308,623.9706],"params":["Inherit","False","Constant","_Float0","Float 0","5","0","Create","True","0","0","0","False","0","False","Object","-1","","100","0","0","0","0","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":48,"pos":[-711.5612,735.2422],"params":["Inherit","False","Constant","_Float1","Float 1","5","0","Create","True","0","0","0","False","0","False","Object","-1","","30","0","0","0","0","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":51,"pos":[-800,536],"params":["Inherit","False","50","TrunkHeight","1","0","OBJECT","","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":45,"pos":[-816,440],"params":["Inherit","False","37","PivotOS","1","0","OBJECT","","False","1","FLOAT3","0"]}
+{"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":46,"pos":[-816,360],"params":["Inherit","False","31","BranchWeight","1","0","OBJECT","","False","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":27,"pos":[-800,280],"params":["Inherit","False","26","BendStrength","1","0","OBJECT","","False","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.LerpOp, AmplifyShaderEditor","id":67,"pos":[-1040,224],"params":["Inherit","False","3","0","FLOAT3","0,0,0","False","1","FLOAT3","0,0,0","False","2","FLOAT","0","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.CustomExpressionNode, AmplifyShaderEditor","id":12,"pos":[-328,288],"params":["Inherit","False"," ","3","File","8","True","PositionOS","FLOAT3","0,0,0","In","","Inherit","False","True","DirectionWS","FLOAT3","0,0,0","In","","Inherit","False","True","Strength","FLOAT","0","In","","Inherit","False","True","BranchWeight","FLOAT","0","In","","Inherit","False","True","PivotOS","FLOAT3","0,0,0","In","","Inherit","False","True","TrunkHeight","FLOAT3","0,0,0","In","","Inherit","False","True","TrunkMaxAngleDegrees","FLOAT3","0,0,0","In","","Inherit","False","True","BranchMaxAngleDegrees","FLOAT3","0,0,0","In","","Inherit","False","TreeWind","False","False","0","6e41431743b227c48aae800fa09ebea9","False","8","0","FLOAT3","0,0,0","False","1","FLOAT3","0,0,0","False","2","FLOAT","0","False","3","FLOAT","0","False","4","FLOAT3","0,0,0","False","5","FLOAT3","0,0,0","False","6","FLOAT3","0,0,0","False","7","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.SimpleMultiplyOpNode, AmplifyShaderEditor","id":41,"pos":[-2728,2144],"params":["Inherit","False","2","2","0","FLOAT3","0,0,0","False","1","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.SimpleAddOpNode, AmplifyShaderEditor","id":43,"pos":[-2416,2080],"params":["Inherit","False","2","2","0","FLOAT3","0,0,0","False","1","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.VertexIdVariableNode, AmplifyShaderEditor","id":39,"pos":[-3472,2256],"params":["Inherit","False","0","1","INT","0"]}
-{"type":"AmplifyShaderEditor.TexturePropertyNode, AmplifyShaderEditor","id":38,"pos":[-3504,2368],"params":["Inherit","True","Property","_Texture0","Texture 0","4","0","Create","True","0","0","0","False","0","False","","None","None","False","white","Auto","Texture2D","False","-1","0","2","SAMPLER2D","0","SAMPLERSTATE","1"]}
+{"type":"AmplifyShaderEditor.TexturePropertyNode, AmplifyShaderEditor","id":38,"pos":[-3504,2368],"params":["Inherit","True","Property","_Texture0","Texture 0","8","0","Create","True","0","0","0","False","0","False","","None","None","False","white","Auto","Texture2D","False","-1","0","2","SAMPLER2D","0","SAMPLERSTATE","1"]}
 {"type":"AmplifyShaderEditor.CustomExpressionNode, AmplifyShaderEditor","id":40,"pos":[-3200,2280],"params":["Inherit","False","Tex.Load(int3(0, vertexID, 0))","4","Create","2","True","VertexID","FLOAT","0","In","","Inherit","False","True","Tex","SAMPLER2D","0","In","","Inherit","False","SampleTipTex","True","False","0","","False","2","0","FLOAT","0","False","1","SAMPLER2D","0","False","1","FLOAT4","0"]}
 {"type":"AmplifyShaderEditor.DynamicAppendNode, AmplifyShaderEditor","id":42,"pos":[-2960,2328],"params":["Inherit","False","FLOAT3","4","0","FLOAT3","0,0,0","False","1","FLOAT","0","False","2","FLOAT","0","False","3","FLOAT","0","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":44,"pos":[-2224,2112],"params":["Inherit","False","TipOS","-1","True","1","0","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
@@ -3742,8 +3780,11 @@ Version=19914
 {"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":61,"pos":[224,128],"params":["Float","False","False","-1","3","Rendering.HighDefinition.HDUnlitGUI","0","16","New Amplify Shader","7f5cb9c3ea6481f469fdd856555439ef","True","DistortionVectors","0","6","DistortionVectors","0","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","True","4","1","False","","1","False","","4","1","False","","1","False","","True","1","False","","1","False","","False","False","False","False","False","False","False","False","False","False","False","True","0","True","_CullMode","False","False","False","False","False","False","False","False","False","True","True","0","True","_StencilRefDistortionVec","255","False","","255","True","_StencilWriteMaskDistortionVec","7","False","","3","False","","0","False","","0","False","","0","False","","0","False","","0","False","","0","False","","False","True","2","False","","True","3","False","","False","False","True","1","LightMode=DistortionVectors","False","False","0","Hidden/InternalErrorShader","0","0","Standard","0","True","0"]}
 {"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":62,"pos":[224,128],"params":["Float","False","False","-1","3","Rendering.HighDefinition.HDUnlitGUI","0","16","New Amplify Shader","7f5cb9c3ea6481f469fdd856555439ef","True","ScenePickingPass","0","7","ScenePickingPass","0","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","0","True","_CullMode","False","False","False","False","False","False","False","False","False","False","False","True","2","False","","True","3","False","","False","False","True","1","LightMode=Picking","False","False","0","Hidden/InternalErrorShader","0","0","Standard","0","True","0"]}
 {"wire":[16,0,15,0]}
+{"wire":[65,0,64,0]}
+{"wire":[65,1,21,0]}
+{"wire":[65,2,66,0]}
 {"wire":[17,1,16,0]}
-{"wire":[22,0,21,0]}
+{"wire":[22,0,65,0]}
 {"wire":[18,0,17,0]}
 {"wire":[18,1,19,0]}
 {"wire":[23,0,22,0]}
@@ -3756,17 +3797,20 @@ Version=19914
 {"wire":[32,0,30,0]}
 {"wire":[32,1,34,0]}
 {"wire":[24,0,20,0]}
-{"wire":[24,1,21,0]}
+{"wire":[24,1,65,0]}
 {"wire":[36,0,32,0]}
 {"wire":[36,1,35,0]}
 {"wire":[49,0,35,2]}
 {"wire":[49,1,34,2]}
-{"wire":[26,0,24,0]}
 {"wire":[31,0,28,4]}
+{"wire":[26,0,24,0]}
 {"wire":[37,0,36,0]}
 {"wire":[50,0,49,0]}
+{"wire":[67,0,63,0]}
+{"wire":[67,1,14,0]}
+{"wire":[67,2,68,0]}
 {"wire":[12,0,13,0]}
-{"wire":[12,1,14,0]}
+{"wire":[12,1,67,0]}
 {"wire":[12,2,27,0]}
 {"wire":[12,3,46,0]}
 {"wire":[12,4,45,0]}
@@ -3784,4 +3828,4 @@ Version=19914
 {"wire":[55,0,54,0]}
 {"wire":[55,6,12,0]}
 ASEEND*/
-//CHKSM=9C99B4171EF50D99D77138C3E119A82044624197
+//CHKSM=5386489089D498B32E5B1FA01D77EE95EC20CEE2

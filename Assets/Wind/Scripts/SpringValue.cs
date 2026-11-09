@@ -15,7 +15,7 @@ public sealed class SpringValue
     public float stiffness { get; private set; }
     public float damping { get; private set; }
 
-    public float dest { get; private set; } = 0.0f;
+    public float dest { get; set; } = 0.0f;
 
  
     public SpringValue(float Frequency, float DampingRatio)
@@ -32,6 +32,16 @@ public sealed class SpringValue
         if (!IsFinite(deltaTime) || deltaTime <= 0f)
             return value;
 
+        //if((dest - value) < 0)
+        //{
+        //    stiffness = Mathf.Pow(2.0f * Mathf.PI * frequency, 2.0f);
+        //    damping = 4.0f * Mathf.PI * frequency * dampingratio;
+        //}
+        //else
+        //{
+        //    stiffness = Mathf.Pow(2.0f * Mathf.PI * frequency, 2.0f);
+        //    damping = 4.0f * Mathf.PI * frequency * 1;
+        //}
         stiffness = Mathf.Pow(2.0f * Mathf.PI * frequency, 2.0f);
         damping = 4.0f * Mathf.PI * frequency * dampingratio;
         acceleration = stiffness * (dest - value) - damping * velocity;

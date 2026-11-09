@@ -1,0 +1,11 @@
+/Assets/Wind/Models/VOL47_PompasGrass/Meshes/SM_PampasGrass_Large_NN_01a.uasset filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/Models/VOL47_PompasGrass/Meshes/SM_PampasGrass_Large_NN_01b.uasset filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/Models/VOL47_PompasGrass/Meshes/SM_PampasGrass_Large_NN_01c.uasset filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/Models/VOL47_PompasGrass/Meshes/SM_PampasGrass_Large_NN_01d.uasset filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/Models/VOL47_PompasGrass/Meshes/SM_PampasGrass_Large_NN_01e.uasset filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/Models/VOL47_PompasGrass/Meshes/SM_PampasGrass_NN_01a.uasset filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/Models/VOL47_PompasGrass/Meshes/SM_PampasGrass_NN_01b.uasset filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/Models/VOL47_PompasGrass/Meshes/SM_PampasGrass_NN_01c.uasset filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/Models/VOL47_PompasGrass/Textures/TX_LS_Grass_Short_01a_ALB.uasset filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/Models/VOL47_PompasGrass/Textures/TX_LS_Grass_Short_01a_NRM.uasset filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/Models/VOL47_PompasGrass/Textures/TX_LS_Grass_Short_01a_RMA.uasset filter=lfs diff=lfs merge=lfs -text
