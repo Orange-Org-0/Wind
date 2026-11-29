@@ -42,6 +42,7 @@ void TreeWindTrunkFrame(float3 pointOS, float3 rootOS, float height,
 // Current mesh: trunk Weight=0, both rigid child islands Weight=1.
 void TreeWindEvaluate(
     float3 PositionOS, float3 NormalOS, float3 DirectionOS, float Strength,
+    float3 BranchDirectionOS, float BranchStrength,
     float3 RootOS, float TrunkHeight, float3 PivotOS, float BranchWeight,
     float TrunkMaxAngleDegrees, float BranchMaxAngleDegrees,
     out float3 BentPositionOS, out float3 BentNormalOS)
@@ -51,12 +52,30 @@ void TreeWindEvaluate(
     float3 direction = float3(DirectionOS.x, 0, DirectionOS.z);
     float lengthSquared = dot(direction, direction);
     float strength = clamp(Strength, -1.0, 1.0);
-    if (lengthSquared < 1e-12 || abs(strength) < 1e-7 || TrunkHeight <= 1e-4)
+    if (TrunkHeight <= 1e-4)
         return;
-    direction *= rsqrt(lengthSquared);
+    // A resting trunk must still allow the delayed branch to bend.
+    if (lengthSquared < 1e-12)
+    {
+        direction = float3(1, 0, 0);
+        strength = 0.0;
+    }
+    else
+        direction *= rsqrt(lengthSquared);
+    float3 branchDirection = float3(BranchDirectionOS.x, 0, BranchDirectionOS.z);
+    float branchLengthSquared = dot(branchDirection, branchDirection);
+    float branchStrength = clamp(BranchStrength, -1.0, 1.0);
+    if (branchLengthSquared < 1e-12)
+    {
+        branchDirection = float3(1, 0, 0);
+        branchStrength = 0.0;
+    }
+    else
+        branchDirection *= rsqrt(branchLengthSquared);
+    float3 branchAxis = cross(float3(0, 1, 0), branchDirection);
     float3 axis = cross(float3(0, 1, 0), direction);
     float tipAngle = radians(clamp(TrunkMaxAngleDegrees, 0.0, 100.0)) * strength;
-    float childAngle = radians(clamp(BranchMaxAngleDegrees, 0.0, 75.0)) * strength;
+    float childAngle = radians(clamp(BranchMaxAngleDegrees, 0.0, 75.0)) * branchStrength;
     float weight = saturate(BranchWeight);
     float3 trunkPosition, trunkNormal;
     float angle, axialScale;
@@ -74,11 +93,12 @@ void TreeWindEvaluate(
     float3 bentPivot;
     TreeWindTrunkFrame(PivotOS, RootOS, TrunkHeight, direction, axis, tipAngle,
         bentPivot, angle, axialScale);
+    // The attachment frame uses current trunk wind; only the local bend uses delayed branch wind.
     // All eight child vertices share ONE attachment frame. Do not bend them by
     // their individual heights: that would shear/stretch the rigid branch.
-    float3 childOffset = TreeWindRotate(PositionOS - PivotOS, axis, childAngle);
+    float3 childOffset = TreeWindRotate(PositionOS - PivotOS, branchAxis, childAngle);
     float3 childPosition = bentPivot + TreeWindRotate(childOffset, axis, angle);
-    float3 childNormal = TreeWindRotate(TreeWindRotate(NormalOS, axis, childAngle), axis, angle);
+    float3 childNormal = TreeWindRotate(TreeWindRotate(NormalOS, branchAxis, childAngle), axis, angle);
     BentPositionOS = lerp(trunkPosition, childPosition, weight);
     BentNormalOS = normalize(lerp(trunkNormal, childNormal, weight));
 }
@@ -90,11 +110,13 @@ void TreeWindEvaluate(
 float3 TreeWind(
     float3 PositionOS, float3 DirectionWS, float Strength,
     float BranchWeight, float3 PivotOS, float TrunkHeight,
-    float TrunkMaxAngleDegrees, float BranchMaxAngleDegrees)
+    float TrunkMaxAngleDegrees, float BranchMaxAngleDegrees,
+    float3 BranchDirectionWS, float BranchStrength)
 {
     float3 bentPositionOS, unusedNormalOS;
     float3 directionOS = mul((float3x3)UNITY_MATRIX_I_M, DirectionWS);
     TreeWindEvaluate(PositionOS, float3(0, 1, 0), directionOS, Strength,
+        mul((float3x3)UNITY_MATRIX_I_M, BranchDirectionWS), BranchStrength,
         float3(0, 0, 0), TrunkHeight, PivotOS, BranchWeight,
         TrunkMaxAngleDegrees, BranchMaxAngleDegrees, bentPositionOS, unusedNormalOS);
 #if defined(ASE_VERSION) && !defined(ASE_ABSOLUTE_VERTEX_POS)

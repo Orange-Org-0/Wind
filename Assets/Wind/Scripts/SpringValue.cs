@@ -9,7 +9,7 @@ public sealed class SpringValue
     public float frequency = 1.0f;
     public float dampingratio = 0.5f;
 
-    public float value { get; private set; } = 0.0f;
+    public float value { get; set; } = 0.0f;
     public float velocity { get; private set; }
     public float acceleration { get; private set; }
     public float stiffness { get; private set; }

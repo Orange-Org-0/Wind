@@ -1,0 +1,45 @@
+{
+  "repaired": [
+    "Branch_16 basegroup: 0-47 -> 156-166",
+    "Trunk_Pivot group reference: trunk_base -> Trunk_Base"
+  ],
+  "branch_counts": {
+    "Branch_01": 10,
+    "Branch_02": 11,
+    "Branch_03": 10,
+    "Branch_04": 11,
+    "Branch_05": 11,
+    "Branch_06": 11,
+    "Branch_07": 10,
+    "Branch_08": 10,
+    "Branch_09": 11,
+    "Branch_10": 10,
+    "Branch_11": 11,
+    "Branch_12": 11,
+    "Branch_13": 11,
+    "Branch_14": 10,
+    "Branch_15": 10,
+    "Branch_16": 11,
+    "Branch_17": 11
+  },
+  "branch_total": 180,
+  "trunk_total": 75,
+  "trunk_base": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "trunk_pivot": [
+    -2.3327503204345703,
+    0.14580408732096353,
+    0.5493253072102864
+  ],
+  "points": 255,
+  "primitives": 323,
+  "positions_topology_unchanged": true,
+  "all_pivot_colors_valid": true,
+  "backup": "E:\\UnityHub\\Wind\\Archive\\BambooBake\\Bamboo_D_before_group_repair_session_20261123.hip"
+}

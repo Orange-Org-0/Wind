@@ -18,7 +18,6 @@ public sealed class WindManager : MonoBehaviour
 
 
 
-    public Vector4[] WindHistory;
 
     public Vector3 WindDirection { get => windDirection; set => windDirection = SafeDirection(value); }
     public float WindStrength { get => windStrength; set => windStrength = Mathf.Max(0f, value); }
@@ -34,7 +33,6 @@ public sealed class WindManager : MonoBehaviour
         Active = this;
         globalsWritten = false;
         UpdateShaderGlobals();
-        WindHistory = new Vector4[10];
     }
 
     void Update()
@@ -44,7 +42,6 @@ public sealed class WindManager : MonoBehaviour
         // Re-register on the first frame if OnEnable was not called again.
         if (!Active) OnEnable();
         if (Active == this) UpdateShaderGlobals();
-        UpdateWindHistory();
 
     }
 
@@ -83,17 +80,4 @@ public sealed class WindManager : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetRegistry() { Active = null; }
 
-    private void UpdateWindHistory()
-    {
-        for (int i = WindHistory.Length - 1; i > 0; i--)
-        {
-            WindHistory[i] = WindHistory[i - 1];
-        }
-        WindHistory[0] = new Vector4(windDirection.x, windDirection.y, windDirection.z, windStrength);
-    }    
-
-
 }
-
-
-

@@ -7,15 +7,19 @@ public class VegetationController : MonoBehaviour
     public WindManager windManager;
     public float BendFrequency = 1.0f;
     public float BendDampingRatio = 0.5f;
-    public Material mat;
+    [Min(0f)] public float TrunkNoiseScale = 1f;
+    [Min(0f)] public float TrunkNoiseSpeed = 1f;
+    private Material[] materials;
+    private Vector4[] WindHistory;
     public TextAsset modelJson;
 
     [System.Serializable]
     private class ModelData
     {
-        public Vector3[] vertices;
+        public Vector3 bakeMin;
+        public Vector3 bakeSize;
     }
-    [Range(0.0f, 8f)] public float FrameDelay = 0.0f;
+    [Range(0.0f, 20f)] public float FrameDelay = 0.0f;
 
     private Vector3 TrunkWindDirection;
     private float TrunkWindStrength;
@@ -32,40 +36,50 @@ public class VegetationController : MonoBehaviour
         {
             windManager = WindManager.Active;
         }
+        WindHistory = new Vector4[22];
         BendValue = new SpringValue(BendFrequency, BendDampingRatio);
         BranchBendValue = new SpringValue(BendFrequency, BendDampingRatio);
-        Renderer renderer = GetComponent<Renderer>();
-        if (renderer != null)
-            mat = renderer.material;
+        materials = GetComponent<Renderer>().materials;
         ApplyModelBounds();
     }
 
     private void ApplyModelBounds()
     {
         ModelData data = JsonUtility.FromJson<ModelData>(modelJson.text);
-        Bounds bounds = new Bounds(data.vertices[0], Vector3.zero);
-        foreach (Vector3 vertex in data.vertices)
-            bounds.Encapsulate(vertex);
-
-        mat.SetVector("_HWBakeMin", bounds.min);
-        mat.SetVector("_HWBakeSize", bounds.size);
+        foreach (Material material in materials)
+        {
+            material.SetVector("_HWBakeMin", data.bakeMin);
+            material.SetVector("_HWBakeSize", data.bakeSize);
+        }
     }
 
     // Update is called once per frame
     void Update()
     {
+        UpdateWindHistory();
         GetWindParams();
 
-        BendValue.dest = TrunkWindStrength;
-        BranchBendValue.dest = Branch1WindStrength;
+        //BendValue.dest = TrunkWindStrength;
+        //BranchBendValue.dest = Branch1WindStrength;
+
+        BendValue.value += TrunkWindStrength * Time.deltaTime;
+        BranchBendValue.value += Branch1WindStrength * Time.deltaTime;
 
         BendValue.UpdateValue(Time.deltaTime);
         BranchBendValue.UpdateValue(Time.deltaTime);
 
-        mat.SetVector("_TrunkBendDirection", TrunkWindDirection);
-        mat.SetFloat("_TrunkBendStrength", BendValue.value);
-        mat.SetVector("_BranchBendDirection", Branch1WindDirection);
-        mat.SetFloat("_BranchBendStrength", BranchBendValue.value);
+        Vector3 noisePosition = transform.position * TrunkNoiseScale
+            + TrunkWindDirection * (Time.time * TrunkNoiseSpeed);
+        float trunkNoise = Mathf.Clamp01(Mathf.PerlinNoise(noisePosition.x, noisePosition.z));
+        float trunkStrength = BendValue.value * (1f + 0.2f * trunkNoise);
+
+        foreach (Material material in materials)
+        {
+            material.SetVector("_TrunkBendDirection", TrunkWindDirection);
+            material.SetFloat("_TrunkBendStrength", trunkStrength);
+            material.SetVector("_BranchBendDirection", Branch1WindDirection);
+            material.SetFloat("_BranchBendStrength", BranchBendValue.value);
+        }
     }
 
     private void OnValidate()
@@ -77,20 +91,31 @@ public class VegetationController : MonoBehaviour
         }
     }
 
+    private void UpdateWindHistory()
+    {
+        if (windManager == null) return;
+
+        for (int i = WindHistory.Length - 1; i > 0; i--)
+            WindHistory[i] = WindHistory[i - 1];
+
+        Vector3 direction = windManager.WindDirection;
+        WindHistory[0] = new Vector4(direction.x, direction.y, direction.z, windManager.WindStrength);
+    }
+
     private void GetWindParams()
     {
         if (windManager != null)
         {
-            Vector3 WindDirection0 = new Vector3(windManager.WindHistory[Mathf.FloorToInt(FrameDelay)].x, windManager.WindHistory[Mathf.FloorToInt(FrameDelay)].y, windManager.WindHistory[Mathf.FloorToInt(FrameDelay)].z);
-            Vector3 WindDirection1 = new Vector3(windManager.WindHistory[Mathf.FloorToInt(FrameDelay) + 1].x, windManager.WindHistory[Mathf.FloorToInt(FrameDelay) + 1].y, windManager.WindHistory[Mathf.FloorToInt(FrameDelay) + 1].z);
-            float windStrength0 = windManager.WindHistory[Mathf.FloorToInt(FrameDelay)].w;
-            float windStrength1 = windManager.WindHistory[Mathf.FloorToInt(FrameDelay) + 1].w;
+            Vector3 WindDirection0 = new Vector3(WindHistory[Mathf.FloorToInt(FrameDelay)].x, WindHistory[Mathf.FloorToInt(FrameDelay)].y, WindHistory[Mathf.FloorToInt(FrameDelay)].z);
+            Vector3 WindDirection1 = new Vector3(WindHistory[Mathf.FloorToInt(FrameDelay) + 1].x, WindHistory[Mathf.FloorToInt(FrameDelay) + 1].y, WindHistory[Mathf.FloorToInt(FrameDelay) + 1].z);
+            float windStrength0 = WindHistory[Mathf.FloorToInt(FrameDelay)].w;
+            float windStrength1 = WindHistory[Mathf.FloorToInt(FrameDelay) + 1].w;
 
             Branch1WindDirection = Vector3.Lerp(WindDirection0, WindDirection1, FrameDelay - Mathf.FloorToInt(FrameDelay));
             Branch1WindStrength = Mathf.Lerp(windStrength0, windStrength1, FrameDelay - Mathf.FloorToInt(FrameDelay));
 
-            TrunkWindDirection = windManager.WindHistory[0];
-            TrunkWindStrength = windManager.WindHistory[0].w;
+            TrunkWindDirection = WindHistory[0];
+            TrunkWindStrength = WindHistory[0].w;
         }
     }
 }
