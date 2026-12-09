@@ -186,3 +186,6 @@
 
 同晚原盘验证：用 MSVC C++17 调用与崩溃堆栈相同的 std::filesystem::exists，只读查询真实 UDSData_43.bin 抛 filesystem_error(5)，相邻 44 号正常。E 盘独立临时文件在打开时查询正常，同一文件标记删除、仍持有时复现错误 5，关闭最后句柄后查询正常返回不存在。仅验证了待删除状态足以触发本次异常；未重启有未保存场景的编辑器，关闭启动时缓存清理的长期效果未经验证。
 随后按用户要求，已将 HDRP Wind 的 UserSettings/EditorUserSettings.asset 中 m_ArtifactGarbageCollection 从 1 改为 0，逐字节核对设置文件只变更该值。下次启动读取，保留当前有未保存改动的编辑器会话；对卡死复发的影响待重开观察。
+
+## 主干与枝条弹簧参数（2026-12-09）
+VegetationController 的 TrunkFreq / TrunkDamp 控制主干，BranchFreq / BranchDamp 控制枝条。Damp 表示阻尼比。新组件两套默认值均为 1 / 0.5；旧组件首次载入时，两套继承该植株原来的共享值。运行时和编辑模式预览均按各自参数更新。已在隔离的 Unity 6000.6.7f1 工程验证旧场景数值迁移、独立调参后保存重开、运行时弹簧初始化与参数刷新，以及编辑预览；未在原场景调参。

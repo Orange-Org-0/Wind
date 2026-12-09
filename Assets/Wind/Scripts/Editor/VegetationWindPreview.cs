@@ -141,8 +141,8 @@ internal static class VegetationWindPreview
             int frame = Mathf.FloorToInt(delay);
             Vector4 delayed = Vector4.Lerp(history[frame], history[frame + 1], delay - frame);
 
-            trunk.UpdateParams(c.BendFrequency, c.BendDampingRatio);
-            branch.UpdateParams(c.BendFrequency, c.BendDampingRatio);
+            trunk.UpdateParams(c.TrunkFreq, c.TrunkDamp);
+            branch.UpdateParams(c.BranchFreq, c.BranchDamp);
             trunk.value += wind.WindStrength * dt;
             branch.value += delayed.w * dt;
             Vector3 noiseAt = c.transform.position * c.TrunkNoiseScale + direction * (time * c.TrunkNoiseSpeed);

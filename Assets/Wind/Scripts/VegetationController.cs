@@ -1,12 +1,16 @@
 using UnityEngine;
+using UnityEngine.Serialization;
 
-public class VegetationController : MonoBehaviour
+public class VegetationController : MonoBehaviour, ISerializationCallbackReceiver
 {
     [HideInInspector] public SpringValue BendValue;
     [HideInInspector] public SpringValue BranchBendValue;
     public WindManager windManager;
-    public float BendFrequency = 1.0f;
-    public float BendDampingRatio = 0.5f;
+    [FormerlySerializedAs("BendFrequency")] public float TrunkFreq = 1f;
+    [FormerlySerializedAs("BendDampingRatio")] public float TrunkDamp = 0.5f;
+    public float BranchFreq = 1f;
+    public float BranchDamp = 0.5f;
+    [SerializeField, HideInInspector] private bool hasSeparateSprings;
     [Min(0f)] public float TrunkNoiseScale = 1f;
     [Min(0f)] public float TrunkNoiseSpeed = 1f;
     private Material[] materials;
@@ -37,8 +41,8 @@ public class VegetationController : MonoBehaviour
             windManager = WindManager.Active;
         }
         WindHistory = new Vector4[22];
-        BendValue = new SpringValue(BendFrequency, BendDampingRatio);
-        BranchBendValue = new SpringValue(BendFrequency, BendDampingRatio);
+        BendValue = new SpringValue(TrunkFreq, TrunkDamp);
+        BranchBendValue = new SpringValue(BranchFreq, BranchDamp);
         materials = GetComponent<Renderer>().materials;
         ApplyModelBounds();
     }
@@ -82,12 +86,24 @@ public class VegetationController : MonoBehaviour
         }
     }
 
+    void ISerializationCallbackReceiver.OnBeforeSerialize() => hasSeparateSprings = true;
+
+    void ISerializationCallbackReceiver.OnAfterDeserialize()
+    {
+        if (hasSeparateSprings) return;
+
+        // Older components stored one frequency and damping ratio for both springs.
+        BranchFreq = TrunkFreq;
+        BranchDamp = TrunkDamp;
+        hasSeparateSprings = true;
+    }
+
     private void OnValidate()
     {
         if (BendValue != null)
         {
-            BendValue.UpdateParams(BendFrequency, BendDampingRatio);
-            BranchBendValue.UpdateParams(BendFrequency, BendDampingRatio);
+            BendValue.UpdateParams(TrunkFreq, TrunkDamp);
+            BranchBendValue.UpdateParams(BranchFreq, BranchDamp);
         }
     }
 

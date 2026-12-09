@@ -2145,8 +2145,11 @@ MonoBehaviour:
     frequency: 1
     dampingratio: 0.5
   windManager: {fileID: 0}
-  BendFrequency: 1
-  BendDampingRatio: 0.5
+  TrunkFreq: 1
+  TrunkDamp: 0.5
+  BranchFreq: 1
+  BranchDamp: 0.5
+  hasSeparateSprings: 1
   TrunkNoiseScale: 1
   TrunkNoiseSpeed: 1
   modelJson: {fileID: 4900000, guid: 3a6de528259ba664d8aebc42cc4ea89a, type: 3}
@@ -4009,8 +4012,11 @@ MonoBehaviour:
     frequency: 1
     dampingratio: 0.5
   windManager: {fileID: 0}
-  BendFrequency: 1
-  BendDampingRatio: 0.5
+  TrunkFreq: 1
+  TrunkDamp: 0.5
+  BranchFreq: 1
+  BranchDamp: 0.5
+  hasSeparateSprings: 1
   TrunkNoiseScale: 1
   TrunkNoiseSpeed: 1
   modelJson: {fileID: 4900000, guid: 3a6de528259ba664d8aebc42cc4ea89a, type: 3}
@@ -10403,8 +10409,11 @@ MonoBehaviour:
     frequency: 1
     dampingratio: 0.5
   windManager: {fileID: 0}
-  BendFrequency: 1
-  BendDampingRatio: 0.5
+  TrunkFreq: 1
+  TrunkDamp: 0.5
+  BranchFreq: 1
+  BranchDamp: 0.5
+  hasSeparateSprings: 1
   TrunkNoiseScale: 1
   TrunkNoiseSpeed: 1
   modelJson: {fileID: 4900000, guid: 3a6de528259ba664d8aebc42cc4ea89a, type: 3}
@@ -14902,8 +14911,11 @@ MonoBehaviour:
     frequency: 1
     dampingratio: 0.5
   windManager: {fileID: 0}
-  BendFrequency: 1
-  BendDampingRatio: 0.5
+  TrunkFreq: 1
+  TrunkDamp: 0.5
+  BranchFreq: 1
+  BranchDamp: 0.5
+  hasSeparateSprings: 1
   TrunkNoiseScale: 1
   TrunkNoiseSpeed: 1
   modelJson: {fileID: 4900000, guid: 3a6de528259ba664d8aebc42cc4ea89a, type: 3}
@@ -18130,8 +18142,11 @@ MonoBehaviour:
     frequency: 1
     dampingratio: 0.3
   windManager: {fileID: 0}
-  BendFrequency: 1
-  BendDampingRatio: 0.3
+  TrunkFreq: 1
+  TrunkDamp: 0.3
+  BranchFreq: 1
+  BranchDamp: 0.3
+  hasSeparateSprings: 1
   TrunkNoiseScale: 1
   TrunkNoiseSpeed: 1
   modelJson: {fileID: 4900000, guid: 1fd561ab67dd62349a42d50ebf87d0ca, type: 3}
@@ -21467,8 +21482,11 @@ MonoBehaviour:
     frequency: 1
     dampingratio: 0.5
   windManager: {fileID: 0}
-  BendFrequency: 1
-  BendDampingRatio: 0.5
+  TrunkFreq: 1
+  TrunkDamp: 0.5
+  BranchFreq: 1
+  BranchDamp: 0.5
+  hasSeparateSprings: 1
   TrunkNoiseScale: 1
   TrunkNoiseSpeed: 1
   modelJson: {fileID: 4900000, guid: 3a6de528259ba664d8aebc42cc4ea89a, type: 3}
@@ -23405,10 +23423,13 @@ MonoBehaviour:
     dampingratio: 0.45
   BranchBendValue:
     frequency: 1.2
-    dampingratio: 0.45
+    dampingratio: 0.3
   windManager: {fileID: 0}
-  BendFrequency: 1.2
-  BendDampingRatio: 0.45
+  TrunkFreq: 1.2
+  TrunkDamp: 0.45
+  BranchFreq: 1.2
+  BranchDamp: 0.3
+  hasSeparateSprings: 1
   TrunkNoiseScale: 1
   TrunkNoiseSpeed: 1
   modelJson: {fileID: 4900000, guid: 3a6de528259ba664d8aebc42cc4ea89a, type: 3}
@@ -24358,7 +24379,7 @@ MonoBehaviour:
     invertFade: 0
     distanceFadeStart: 50
     distanceFadeEnd: 60
-    textureOffset: {x: -0, y: -30.047354, z: -0}
+    textureOffset: {x: -0, y: -112.19319, z: -0}
     falloffMode: 0
     maskMode: 0
     materialMask: {fileID: 0}
@@ -26591,8 +26612,11 @@ MonoBehaviour:
     frequency: 1
     dampingratio: 0.4
   windManager: {fileID: 0}
-  BendFrequency: 1
-  BendDampingRatio: 0.4
+  TrunkFreq: 1
+  TrunkDamp: 0.4
+  BranchFreq: 1
+  BranchDamp: 0.4
+  hasSeparateSprings: 1
   TrunkNoiseScale: 1
   TrunkNoiseSpeed: 1
   modelJson: {fileID: 4900000, guid: e427f4d40d71e1f47bec84cf0f2fe80a, type: 3}
@@ -29961,8 +29985,11 @@ MonoBehaviour:
     frequency: 1
     dampingratio: 0.5
   windManager: {fileID: 0}
-  BendFrequency: 1
-  BendDampingRatio: 0.5
+  TrunkFreq: 1
+  TrunkDamp: 0.5
+  BranchFreq: 1
+  BranchDamp: 0.5
+  hasSeparateSprings: 1
   TrunkNoiseScale: 1
   TrunkNoiseSpeed: 1
   modelJson: {fileID: 4900000, guid: 3a6de528259ba664d8aebc42cc4ea89a, type: 3}
@@ -36427,8 +36454,11 @@ MonoBehaviour:
     frequency: 1
     dampingratio: 0.5
   windManager: {fileID: 0}
-  BendFrequency: 1
-  BendDampingRatio: 0.5
+  TrunkFreq: 1
+  TrunkDamp: 0.5
+  BranchFreq: 1
+  BranchDamp: 0.5
+  hasSeparateSprings: 1
   TrunkNoiseScale: 1
   TrunkNoiseSpeed: 1
   modelJson: {fileID: 4900000, guid: 3a6de528259ba664d8aebc42cc4ea89a, type: 3}
@@ -37174,8 +37204,11 @@ MonoBehaviour:
     frequency: 1
     dampingratio: 0.5
   windManager: {fileID: 0}
-  BendFrequency: 1
-  BendDampingRatio: 0.5
+  TrunkFreq: 1
+  TrunkDamp: 0.5
+  BranchFreq: 1
+  BranchDamp: 0.5
+  hasSeparateSprings: 1
   TrunkNoiseScale: 1
   TrunkNoiseSpeed: 1
   modelJson: {fileID: 4900000, guid: 3a6de528259ba664d8aebc42cc4ea89a, type: 3}
