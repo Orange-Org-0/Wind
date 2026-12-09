@@ -9,12 +9,13 @@ float3 TreeWindRotate(float3 value, float3 axis, float sine, float cosine)
 
 // The trunk starts at the object origin. Rest height is arc length along its centreline.
 float3 TreeWindBendAtHeight(float3 pointOS, float restHeight, float height,
-    float3 direction, float3 axis, float tipAngle)
+    float3 direction, float3 axis, float tipAngle, out float2 rotation)
 {
     float y = clamp(restHeight, 0.0, height);
     float localAngle = tipAngle * (y / height);
     float sine, cosine;
     sincos(localAngle, sine, cosine);
+    rotation = float2(sine, cosine);
 
     // Use the limits of sin(a)/a and (1-cos(a))/a near the straight pose.
     float squared = localAngle * localAngle;
@@ -30,45 +31,105 @@ float3 TreeWindBendAtHeight(float3 pointOS, float restHeight, float height,
     return centre + TreeWindRotate(offset, axis, sine, cosine);
 }
 
-float3 TreeWindPosition(float3 positionOS, float3 directionOS, float strength,
-    float branchWeight, float pivotHeight, float height, float trunkMaxAngleDegrees)
+float3 TreeWindFollowTrunk(float3 positionOS, float3 directionOS, float strength,
+    float branchWeight, float pivotHeight, float height, float trunkMaxAngleDegrees,
+    out float3 axis, out float2 pivotRotation)
 {
+    axis = float3(0, 0, 0);
+    pivotRotation = float2(0, 1);
     float3 direction = float3(directionOS.x, 0, directionOS.z);
     float lengthSquared = dot(direction, direction);
     if (height <= 1e-4 || lengthSquared < 1e-12 || strength == 0.0)
         return positionOS;
 
     direction *= rsqrt(lengthSquared);
-    float3 axis = cross(float3(0, 1, 0), direction);
+    axis = cross(float3(0, 1, 0), direction);
     float tipAngle = radians(clamp(trunkMaxAngleDegrees, 0.0, 100.0)) * clamp(strength, -1.0, 1.0);
-    // Every point on a branch follows the same trunk cross-section at the pivot height.
     if (branchWeight >= 1.0)
-        return TreeWindBendAtHeight(positionOS, pivotHeight, height, direction, axis, tipAngle);
+        return TreeWindBendAtHeight(positionOS, pivotHeight, height, direction, axis, tipAngle, pivotRotation);
 
-    float3 trunkPosition = TreeWindBendAtHeight(positionOS, positionOS.y, height, direction, axis, tipAngle);
+    float2 vertexRotation;
+    float3 trunkPosition = TreeWindBendAtHeight(positionOS, positionOS.y, height, direction, axis, tipAngle, vertexRotation);
     if (branchWeight <= 0.0)
         return trunkPosition;
 
-    float3 branchPosition = TreeWindBendAtHeight(positionOS, pivotHeight, height, direction, axis, tipAngle);
+    float3 branchPosition = TreeWindBendAtHeight(positionOS, pivotHeight, height, direction, axis, tipAngle, pivotRotation);
     return lerp(trunkPosition, branchPosition, branchWeight);
 }
 
-// Existing ASE graphs supply branch wind ports and optionally TipOS and an angle limit.
+// Both input vectors start at the followed pivot. Its translation cancels in the difference.
+float3 TreeWindBranchOffset(float3 armOS, float3 pivotToTipOS, float3 windWS)
+{
+    float3 branchWS = mul((float3x3)UNITY_MATRIX_M, pivotToTipOS);
+    float branchLengthSq = dot(branchWS, branchWS);
+    float windLengthSq = dot(windWS, windWS);
+    if (branchLengthSq < 1e-12 || windLengthSq < 1e-12)
+        return float3(0, 0, 0);
+
+    branchWS *= rsqrt(branchLengthSq);
+    windWS *= rsqrt(windLengthSq);
+    float3 axis = cross(branchWS, windWS);
+    float sine = length(axis);
+    float cosine = clamp(dot(branchWS, windWS), -1.0, 1.0);
+    if (sine > 1e-6)
+        axis /= sine;
+    else
+    {
+        if (cosine >= 0.0)
+            return float3(0, 0, 0);
+        // Exactly opposite directions have no unique rotation axis.
+        float3 reference = abs(branchWS.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0);
+        axis = normalize(cross(branchWS, reference));
+        sine = 0.0;
+        cosine = -1.0;
+    }
+
+    float3 armWS = mul((float3x3)UNITY_MATRIX_M, armOS);
+    float3 rotatedArmWS = TreeWindRotate(armWS, axis, sine, cosine);
+    // 枝条自转整体取 60%；以 90° 为基准，小夹角的倍率更高，大夹角的倍率更低。
+    float angleFraction = degrees(atan2(sine, cosine)) / 180.0;
+    float angleGain = 1.5 / (1.0 + angleFraction);
+    return mul((float3x3)UNITY_MATRIX_I_M, rotatedArmWS - armWS) * (0.6 * angleGain);
+}
+
 float3 TreeWind(
     float3 PositionOS, float3 DirectionWS, float Strength,
     float BranchWeight, float3 PivotOS, float TrunkHeight,
     float TrunkMaxAngleDegrees, float BranchMaxAngleDegrees,
     float3 BranchDirectionWS, float BranchStrength,
-    float3 TipOS = float3(0, 0, 0), float BranchMaxAngleFromUpDegrees = 180.0)
+    float3 TipOS, float BranchMaxAngleFromUpDegrees = 180.0)
 {
     float3 directionOS = mul((float3x3)UNITY_MATRIX_I_M, DirectionWS);
-    float3 bentPosition = TreeWindPosition(PositionOS, directionOS, Strength,
-        BranchWeight, PivotOS.y, TrunkHeight, TrunkMaxAngleDegrees);
+    float3 trunkAxis;
+    float2 pivotRotation;
+    float3 followOS = TreeWindFollowTrunk(PositionOS, directionOS, Strength,
+        BranchWeight, PivotOS.y, TrunkHeight, TrunkMaxAngleDegrees, trunkAxis, pivotRotation);
+
+    float3 branchOffsetOS = float3(0, 0, 0);
+    if (BranchWeight > 0.0 && BranchStrength != 0.0)
+    {
+        float3 armOS = TreeWindRotate(PositionOS - PivotOS, trunkAxis, pivotRotation.x, pivotRotation.y);
+        float3 pivotToTipOS = TreeWindRotate(TipOS - PivotOS, trunkAxis, pivotRotation.x, pivotRotation.y);
+        branchOffsetOS = TreeWindBranchOffset(armOS, pivotToTipOS, BranchDirectionWS);
+    }
+
+    float3 weightedOffsetOS = branchOffsetOS * (saturate(BranchWeight) * BranchStrength);
 #if defined(ASE_VERSION) && !defined(ASE_ABSOLUTE_VERTEX_POS)
-    return bentPosition - PositionOS;
+    return (followOS - PositionOS) + weightedOffsetOS;
 #else
-    return bentPosition;
+    return followOS + weightedOffsetOS;
 #endif
+}
+
+// Older ASE graphs have no baked tip and use trunk follow only.
+float3 TreeWind(
+    float3 PositionOS, float3 DirectionWS, float Strength,
+    float BranchWeight, float3 PivotOS, float TrunkHeight,
+    float TrunkMaxAngleDegrees, float BranchMaxAngleDegrees,
+    float3 BranchDirectionWS, float BranchStrength)
+{
+    return TreeWind(PositionOS, DirectionWS, Strength, BranchWeight, PivotOS, TrunkHeight,
+        TrunkMaxAngleDegrees, BranchMaxAngleDegrees, BranchDirectionWS, 0.0, PivotOS);
 }
 
 #endif

@@ -22872,7 +22872,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &1415568701
 Transform:
   m_ObjectHideFlags: 0
@@ -23401,18 +23401,18 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::VegetationController
   BendValue:
-    frequency: 1
-    dampingratio: 0.5
+    frequency: 1.2
+    dampingratio: 0.45
   BranchBendValue:
-    frequency: 1
-    dampingratio: 0.5
+    frequency: 1.2
+    dampingratio: 0.45
   windManager: {fileID: 0}
-  BendFrequency: 1
-  BendDampingRatio: 0.5
+  BendFrequency: 1.2
+  BendDampingRatio: 0.45
   TrunkNoiseScale: 1
   TrunkNoiseSpeed: 1
   modelJson: {fileID: 4900000, guid: 3a6de528259ba664d8aebc42cc4ea89a, type: 3}
-  FrameDelay: 0
+  FrameDelay: 11
 --- !u!1001 &1466916318
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -24358,7 +24358,7 @@ MonoBehaviour:
     invertFade: 0
     distanceFadeStart: 50
     distanceFadeEnd: 60
-    textureOffset: {x: -0, y: -269.12363, z: -0}
+    textureOffset: {x: -0, y: -30.047354, z: -0}
     falloffMode: 0
     maskMode: 0
     materialMask: {fileID: 0}
@@ -29191,7 +29191,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WindPrototype.WindManager
   windDirection: {x: 1, y: 0, z: 0}
-  windStrength: 4.11
+  windStrength: 0
 --- !u!1 &1693144975
 GameObject:
   m_ObjectHideFlags: 0
@@ -32423,7 +32423,7 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: -8679921383154817045, guid: 5727cf89fa6bbf048956b62147e493fd, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 31.020185
+      value: 23.45
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 5727cf89fa6bbf048956b62147e493fd, type: 3}
       propertyPath: m_LocalPosition.y
@@ -32431,7 +32431,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 5727cf89fa6bbf048956b62147e493fd, type: 3}
       propertyPath: m_LocalPosition.z
-      value: -0.24310839
+      value: -0.48
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 5727cf89fa6bbf048956b62147e493fd, type: 3}
       propertyPath: m_LocalRotation.w
