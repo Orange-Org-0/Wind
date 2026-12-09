@@ -14,7 +14,7 @@ public class VegetationController : MonoBehaviour
     public TextAsset modelJson;
 
     [System.Serializable]
-    private class ModelData
+    public class ModelData
     {
         public Vector3 bakeMin;
         public Vector3 bakeSize;

@@ -9,3 +9,12 @@
 /Assets/Wind/Models/VOL47_PompasGrass/Textures/TX_LS_Grass_Short_01a_ALB.uasset filter=lfs diff=lfs merge=lfs -text
 /Assets/Wind/Models/VOL47_PompasGrass/Textures/TX_LS_Grass_Short_01a_NRM.uasset filter=lfs diff=lfs merge=lfs -text
 /Assets/Wind/Models/VOL47_PompasGrass/Textures/TX_LS_Grass_Short_01a_RMA.uasset filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/ImportedAssets/5/5/attachment_1712492976575/znzmo-1157363033-1.max filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/ImportedAssets/5/fbx格式文件[[:space:]](1).fbx filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/ImportedAssets/r01/texture/r01_Base_color-16k.png filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/ImportedAssets/r02/texture/r02_Base_color-16k.png filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/ImportedAssets/r03/texture/r03_Base_color-16k.png filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/ImportedAssets/r04/texture/r04_Base_color-16k.png filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/ImportedAssets/r05/texture/r05_Base_color-16k.png filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/ImportedAssets/r07/texture/r07_Base_color-16k.png filter=lfs diff=lfs merge=lfs -text
+/Assets/Wind/ImportedAssets/r08/texture/r08_Base_color-16k.png filter=lfs diff=lfs merge=lfs -text

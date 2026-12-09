@@ -4,6 +4,14 @@ Shader "Vegetation_Branch"
 {
 	Properties
 	{
+		_WindNoiseSpeed( "WindNoiseSpeed", Range( 0, 3 ) ) = 0
+		[HideInInspector] _TrunkBendDirection( "_TrunkBendDirection", Vector ) = ( 0, 0, 0, 0 )
+		[HideInInspector] _BranchBendDirection( "_BranchBendDirection", Vector ) = ( 0, 0, 0, 0 )
+		_WindNoiseScale( "WindNoiseScale", Range( 0, 20 ) ) = 0
+		[HideInInspector] _HWBakeSize( "HWBakeSize", Vector ) = ( 0, 0, 0, 0 )
+		[HideInInspector] _TrunkBendStrength( "_TrunkBendStrength", Float ) = 0
+		[HideInInspector] _BranchBendStrength( "_BranchBendStrength", Float ) = 0
+		[HideInInspector] _HWBakeMin( "HWBakeMin", Vector ) = ( 0, 0, 0, 0 )
 		_Albedo( "Albedo", 2D ) = "white" {}
 		_MaskMap( "MaskMap", 2D ) = "white" {}
 		_ACT( "ACT", Range( 0, 1 ) ) = 0.2
@@ -265,7 +273,7 @@ Shader "Vegetation_Branch"
 			Name "GBuffer"
 			Tags { "LightMode"="GBuffer" }
 
-			Cull [_DoubleSidedEnable]
+			Cull [_CullMode]
 			ZTest [_ZTestGBuffer]
 
 			Stencil
@@ -289,6 +297,7 @@ Shader "Vegetation_Branch"
             #pragma shader_feature_local _DOUBLESIDED_ON
             #pragma shader_feature_local_fragment _DISABLE_DECALS
             #define _AMBIENT_OCCLUSION 1
+            #define HAVE_MESH_MODIFICATION
             #define ASE_VERSION 19914
             #define ASE_SRP_VERSION 170600
             #define ASE_USING_SAMPLING_MACROS 1
@@ -391,6 +400,14 @@ Shader "Vegetation_Branch"
 			CBUFFER_START( UnityPerMaterial )
 			float4 _Albedo_ST;
 			float4 _MaskMap_ST;
+			float3 _TrunkBendDirection;
+			float3 _HWBakeSize;
+			float3 _HWBakeMin;
+			float3 _BranchBendDirection;
+			float _TrunkBendStrength;
+			float _WindNoiseSpeed;
+			float _WindNoiseScale;
+			float _BranchBendStrength;
 			float _ACT;
 			float4 _EmissionColor;
 			float _AlphaCutoff;
@@ -481,6 +498,11 @@ Shader "Vegetation_Branch"
 				#define ENABLE_TERRAIN_PERPIXEL_NORMAL
 			#endif
 
+			#include "TreeWind.hlsl"
+			#define ASE_NEEDS_VERT_POSITION
+			#define ASE_NEEDS_TEXTURE_COORDINATES2
+			#define ASE_NEEDS_VERT_TEXTURE_COORDINATES2
+			#define ASE_NEEDS_TEXTURE_COORDINATES3
 			#define ASE_NEEDS_TEXTURE_COORDINATES0
 			#define ASE_NEEDS_FRAG_TEXTURE_COORDINATES0
 
@@ -501,7 +523,8 @@ Shader "Vegetation_Branch"
 				float4 uv0 : TEXCOORD0;
 				float4 uv1 : TEXCOORD1;
 				float4 uv2 : TEXCOORD2;
-				
+				float4 ase_color : COLOR;
+				float4 ase_texcoord3 : TEXCOORD3;
 				UNITY_VERTEX_INPUT_INSTANCE_ID
 			};
 
@@ -523,7 +546,35 @@ Shader "Vegetation_Branch"
 			};
 
 
+			float3 mod2D289( float3 x ) { return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0; }
+			float2 mod2D289( float2 x ) { return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0; }
+			float3 permute( float3 x ) { return mod2D289( ( ( x * 34.0 ) + 1.0 ) * x ); }
+			float snoise( float2 v )
+			{
+				const float4 C = float4( 0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439 );
+				float2 i = floor( v + dot( v, C.yy ) );
+				float2 x0 = v - i + dot( i, C.xx );
+				float2 i1;
+				i1 = ( x0.x > x0.y ) ? float2( 1.0, 0.0 ) : float2( 0.0, 1.0 );
+				float4 x12 = x0.xyxy + C.xxzz;
+				x12.xy -= i1;
+				i = mod2D289( i );
+				float3 p = permute( permute( i.y + float3( 0.0, i1.y, 1.0 ) ) + i.x + float3( 0.0, i1.x, 1.0 ) );
+				float3 m = max( 0.5 - float3( dot( x0, x0 ), dot( x12.xy, x12.xy ), dot( x12.zw, x12.zw ) ), 0.0 );
+				m = m * m;
+				m = m * m;
+				float3 x = 2.0 * frac( p * C.www ) - 1.0;
+				float3 h = abs( x ) - 0.5;
+				float3 ox = floor( x + 0.5 );
+				float3 a0 = x - ox;
+				m *= 1.79284291400159 - 0.85373472095314 * ( a0 * a0 + h * h );
+				float3 g;
+				g.x = a0.x * x0.x + h.x * x0.y;
+				g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+				return 130.0 * dot( m, g );
+			}
 			
+
 			void BuildSurfaceData(FragInputs fragInputs, inout GlobalSurfaceDescription surfaceDescription, float3 V, PositionInputs posInput, out SurfaceData surfaceData, out float3 bentNormalWS)
 			{
 				ZERO_INITIALIZE(SurfaceData, surfaceData);
@@ -784,6 +835,40 @@ Shader "Vegetation_Branch"
 				UNITY_TRANSFER_INSTANCE_ID(inputMesh, output);
 				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO( output );
 
+				float3 PositionOS12 = inputMesh.positionOS;
+				float3 DirectionWS12 = _TrunkBendDirection;
+				float BendStrength26 = _TrunkBendStrength;
+				float Strength12 = BendStrength26;
+				float BranchWeight31 = inputMesh.ase_color.a;
+				float BranchWeight12 = BranchWeight31;
+				float3 appendResult30 = (float3(inputMesh.ase_color.r , inputMesh.ase_color.g , inputMesh.ase_color.b));
+				float3 PivotOS37 = ( ( appendResult30 * _HWBakeSize ) + _HWBakeMin );
+				float3 PivotOS12 = PivotOS37;
+				float TrunkHeight50 = ( _HWBakeMin.y + _HWBakeSize.y );
+				float3 temp_cast_0 = (TrunkHeight50).xxx;
+				float3 TrunkHeight12 = temp_cast_0;
+				float3 temp_cast_1 = (100.0).xxx;
+				float3 TrunkMaxAngleDegrees12 = temp_cast_1;
+				float3 temp_cast_2 = (100.0).xxx;
+				float3 BranchMaxAngleDegrees12 = temp_cast_2;
+				float3 BranchDirectionWS12 = _BranchBendDirection;
+				float4 transform130 = mul(GetObjectToWorldMatrix(),float4( PivotOS37 , 0.0 ));
+				transform130.xyz = GetAbsolutePositionWS((transform130).xyz);
+				float3 TrunkBendDirection101 = _TrunkBendDirection;
+				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
+				float2 NoiseUV137 = ( (transform130).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
+				float simplePerlin2D18 = snoise( NoiseUV137*_WindNoiseScale );
+				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
+				float temp_output_69_0 = ( _BranchBendStrength * 0.2 );
+				float BranchStrength12 = (  (-temp_output_69_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_69_0 - -temp_output_69_0 ) / ( 1.0 - 0.0 ) ) + _BranchBendStrength );
+				float2 texCoord133 = inputMesh.uv2.xy * float2( 1,1 ) + float2( 0,0 );
+				float2 texCoord134 = inputMesh.ase_texcoord3.xy * float2( 1,1 ) + float2( 0,0 );
+				float3 appendResult42 = (float3(texCoord133 , texCoord134.x));
+				float3 TipOS44 = ( _HWBakeMin + ( _HWBakeSize * appendResult42 ) );
+				float3 TipOS12 = TipOS44;
+				float BranchMaxAngleFromUpDegrees12 = 120.0;
+				float3 localTreeWind12 = TreeWind( PositionOS12 , DirectionWS12 , Strength12 , BranchWeight12 , PivotOS12 , TrunkHeight12 , TrunkMaxAngleDegrees12 , BranchMaxAngleDegrees12 , BranchDirectionWS12 , BranchStrength12 , TipOS12 , BranchMaxAngleFromUpDegrees12 );
+				float3 VertexOffset73 = localTreeWind12;
 				
 
 				#ifdef ASE_ABSOLUTE_VERTEX_POS
@@ -791,7 +876,7 @@ Shader "Vegetation_Branch"
 				#else
 				float3 defaultVertexValue = float3( 0, 0, 0 );
 				#endif
-				float3 vertexValue = defaultVertexValue;
+				float3 vertexValue = VertexOffset73;
 
 				#ifdef ASE_ABSOLUTE_VERTEX_POS
 				inputMesh.positionOS.xyz = vertexValue;
@@ -835,7 +920,9 @@ Shader "Vegetation_Branch"
 				float4 uv0 : TEXCOORD0;
 				float4 uv1 : TEXCOORD1;
 				float4 uv2 : TEXCOORD2;
-				
+				float4 ase_color : COLOR;
+				float4 ase_texcoord3 : TEXCOORD3;
+
 				UNITY_VERTEX_INPUT_INSTANCE_ID
 			};
 
@@ -856,7 +943,8 @@ Shader "Vegetation_Branch"
 				o.uv0 = v.uv0;
 				o.uv1 = v.uv1;
 				o.uv2 = v.uv2;
-				
+				o.ase_color = v.ase_color;
+				o.ase_texcoord3 = v.ase_texcoord3;
 				return o;
 			}
 
@@ -904,7 +992,8 @@ Shader "Vegetation_Branch"
 				o.uv0 = patch[0].uv0 * bary.x + patch[1].uv0 * bary.y + patch[2].uv0 * bary.z;
 				o.uv1 = patch[0].uv1 * bary.x + patch[1].uv1 * bary.y + patch[2].uv1 * bary.z;
 				o.uv2 = patch[0].uv2 * bary.x + patch[1].uv2 * bary.y + patch[2].uv2 * bary.z;
-				
+				o.ase_color = patch[0].ase_color * bary.x + patch[1].ase_color * bary.y + patch[2].ase_color * bary.z;
+				o.ase_texcoord3 = patch[0].ase_texcoord3 * bary.x + patch[1].ase_texcoord3 * bary.y + patch[2].ase_texcoord3 * bary.z;
 				#if defined(ASE_PHONG_TESSELLATION)
 				float3 pp[3];
 				for (int i = 0; i < 3; ++i)
@@ -1114,6 +1203,7 @@ Shader "Vegetation_Branch"
 			#pragma shader_feature_local _DOUBLESIDED_ON
 			#pragma shader_feature_local_fragment _DISABLE_DECALS
 			#define _AMBIENT_OCCLUSION 1
+			#define HAVE_MESH_MODIFICATION
 			#define ASE_VERSION 19914
 			#define ASE_SRP_VERSION 170600
 			#define ASE_USING_SAMPLING_MACROS 1
@@ -1205,6 +1295,14 @@ Shader "Vegetation_Branch"
 			CBUFFER_START( UnityPerMaterial )
 			float4 _Albedo_ST;
 			float4 _MaskMap_ST;
+			float3 _TrunkBendDirection;
+			float3 _HWBakeSize;
+			float3 _HWBakeMin;
+			float3 _BranchBendDirection;
+			float _TrunkBendStrength;
+			float _WindNoiseSpeed;
+			float _WindNoiseScale;
+			float _BranchBendStrength;
 			float _ACT;
 			float4 _EmissionColor;
 			float _AlphaCutoff;
@@ -1301,6 +1399,12 @@ Shader "Vegetation_Branch"
 			#include "Packages/com.unity.render-pipelines.high-definition/Runtime/ShaderLibrary/VisualEffectVertex.hlsl"
         	#endif
 
+			#include "TreeWind.hlsl"
+			#define ASE_NEEDS_VERT_POSITION
+			#define ASE_NEEDS_TEXTURE_COORDINATES2
+			#define ASE_NEEDS_VERT_TEXTURE_COORDINATES2
+			#define ASE_NEEDS_TEXTURE_COORDINATES3
+			#define ASE_NEEDS_VERT_TEXTURE_COORDINATES3
 			#define ASE_NEEDS_TEXTURE_COORDINATES0
 			#define ASE_NEEDS_FRAG_TEXTURE_COORDINATES0
 
@@ -1314,7 +1418,7 @@ Shader "Vegetation_Branch"
 				float4 uv1 : TEXCOORD1;
 				float4 uv2 : TEXCOORD2;
 				float4 uv3 : TEXCOORD3;
-				
+				float4 ase_color : COLOR;
 				UNITY_VERTEX_INPUT_INSTANCE_ID
 			};
 
@@ -1332,7 +1436,35 @@ Shader "Vegetation_Branch"
 				#endif
 			};
 
+			float3 mod2D289( float3 x ) { return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0; }
+			float2 mod2D289( float2 x ) { return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0; }
+			float3 permute( float3 x ) { return mod2D289( ( ( x * 34.0 ) + 1.0 ) * x ); }
+			float snoise( float2 v )
+			{
+				const float4 C = float4( 0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439 );
+				float2 i = floor( v + dot( v, C.yy ) );
+				float2 x0 = v - i + dot( i, C.xx );
+				float2 i1;
+				i1 = ( x0.x > x0.y ) ? float2( 1.0, 0.0 ) : float2( 0.0, 1.0 );
+				float4 x12 = x0.xyxy + C.xxzz;
+				x12.xy -= i1;
+				i = mod2D289( i );
+				float3 p = permute( permute( i.y + float3( 0.0, i1.y, 1.0 ) ) + i.x + float3( 0.0, i1.x, 1.0 ) );
+				float3 m = max( 0.5 - float3( dot( x0, x0 ), dot( x12.xy, x12.xy ), dot( x12.zw, x12.zw ) ), 0.0 );
+				m = m * m;
+				m = m * m;
+				float3 x = 2.0 * frac( p * C.www ) - 1.0;
+				float3 h = abs( x ) - 0.5;
+				float3 ox = floor( x + 0.5 );
+				float3 a0 = x - ox;
+				m *= 1.79284291400159 - 0.85373472095314 * ( a0 * a0 + h * h );
+				float3 g;
+				g.x = a0.x * x0.x + h.x * x0.y;
+				g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+				return 130.0 * dot( m, g );
+			}
 			
+
 			void BuildSurfaceData(FragInputs fragInputs, inout GlobalSurfaceDescription surfaceDescription, float3 V, PositionInputs posInput, out SurfaceData surfaceData, out float3 bentNormalWS)
 			{
 				ZERO_INITIALIZE(SurfaceData, surfaceData);
@@ -1597,6 +1729,41 @@ Shader "Vegetation_Branch"
 				UNITY_SETUP_INSTANCE_ID(inputMesh);
 				UNITY_TRANSFER_INSTANCE_ID(inputMesh, output);
 
+				float3 PositionOS12 = inputMesh.positionOS;
+				float3 DirectionWS12 = _TrunkBendDirection;
+				float BendStrength26 = _TrunkBendStrength;
+				float Strength12 = BendStrength26;
+				float BranchWeight31 = inputMesh.ase_color.a;
+				float BranchWeight12 = BranchWeight31;
+				float3 appendResult30 = (float3(inputMesh.ase_color.r , inputMesh.ase_color.g , inputMesh.ase_color.b));
+				float3 PivotOS37 = ( ( appendResult30 * _HWBakeSize ) + _HWBakeMin );
+				float3 PivotOS12 = PivotOS37;
+				float TrunkHeight50 = ( _HWBakeMin.y + _HWBakeSize.y );
+				float3 temp_cast_0 = (TrunkHeight50).xxx;
+				float3 TrunkHeight12 = temp_cast_0;
+				float3 temp_cast_1 = (100.0).xxx;
+				float3 TrunkMaxAngleDegrees12 = temp_cast_1;
+				float3 temp_cast_2 = (100.0).xxx;
+				float3 BranchMaxAngleDegrees12 = temp_cast_2;
+				float3 BranchDirectionWS12 = _BranchBendDirection;
+				float4 transform130 = mul(GetObjectToWorldMatrix(),float4( PivotOS37 , 0.0 ));
+				transform130.xyz = GetAbsolutePositionWS((transform130).xyz);
+				float3 TrunkBendDirection101 = _TrunkBendDirection;
+				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
+				float2 NoiseUV137 = ( (transform130).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
+				float simplePerlin2D18 = snoise( NoiseUV137*_WindNoiseScale );
+				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
+				float temp_output_69_0 = ( _BranchBendStrength * 0.2 );
+				float BranchStrength12 = (  (-temp_output_69_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_69_0 - -temp_output_69_0 ) / ( 1.0 - 0.0 ) ) + _BranchBendStrength );
+				float2 texCoord133 = inputMesh.uv2.xy * float2( 1,1 ) + float2( 0,0 );
+				float2 texCoord134 = inputMesh.uv3.xy * float2( 1,1 ) + float2( 0,0 );
+				float3 appendResult42 = (float3(texCoord133 , texCoord134.x));
+				float3 TipOS44 = ( _HWBakeMin + ( _HWBakeSize * appendResult42 ) );
+				float3 TipOS12 = TipOS44;
+				float BranchMaxAngleFromUpDegrees12 = 120.0;
+				float3 localTreeWind12 = TreeWind( PositionOS12 , DirectionWS12 , Strength12 , BranchWeight12 , PivotOS12 , TrunkHeight12 , TrunkMaxAngleDegrees12 , BranchMaxAngleDegrees12 , BranchDirectionWS12 , BranchStrength12 , TipOS12 , BranchMaxAngleFromUpDegrees12 );
+				float3 VertexOffset73 = localTreeWind12;
+				
 				output.ase_texcoord2.xy = inputMesh.uv0.xy;
 				
 				//setting value to unused interpolator channels and avoid initialization warnings
@@ -1607,7 +1774,7 @@ Shader "Vegetation_Branch"
 				#else
 				float3 defaultVertexValue = float3( 0, 0, 0 );
 				#endif
-				float3 vertexValue = defaultVertexValue;
+				float3 vertexValue = VertexOffset73;
 
 				#ifdef ASE_ABSOLUTE_VERTEX_POS
 				inputMesh.positionOS.xyz = vertexValue;
@@ -1642,7 +1809,8 @@ Shader "Vegetation_Branch"
 				float4 uv1 : TEXCOORD1;
 				float4 uv2 : TEXCOORD2;
 				float4 uv3 : TEXCOORD3;
-				
+				float4 ase_color : COLOR;
+
 				UNITY_VERTEX_INPUT_INSTANCE_ID
 			};
 
@@ -1664,7 +1832,7 @@ Shader "Vegetation_Branch"
 				o.uv1 = v.uv1;
 				o.uv2 = v.uv2;
 				o.uv3 = v.uv3;
-				
+				o.ase_color = v.ase_color;
 				return o;
 			}
 
@@ -1713,7 +1881,7 @@ Shader "Vegetation_Branch"
 				o.uv1 = patch[0].uv1 * bary.x + patch[1].uv1 * bary.y + patch[2].uv1 * bary.z;
 				o.uv2 = patch[0].uv2 * bary.x + patch[1].uv2 * bary.y + patch[2].uv2 * bary.z;
 				o.uv3 = patch[0].uv3 * bary.x + patch[1].uv3 * bary.y + patch[2].uv3 * bary.z;
-				
+				o.ase_color = patch[0].ase_color * bary.x + patch[1].ase_color * bary.y + patch[2].ase_color * bary.z;
 				#if defined(ASE_PHONG_TESSELLATION)
 				float3 pp[3];
 				for (int i = 0; i < 3; ++i)
@@ -1871,6 +2039,7 @@ Shader "Vegetation_Branch"
 			#pragma shader_feature_local _DOUBLESIDED_ON
 			#pragma shader_feature_local_fragment _DISABLE_DECALS
 			#define _AMBIENT_OCCLUSION 1
+			#define HAVE_MESH_MODIFICATION
 			#define ASE_VERSION 19914
 			#define ASE_SRP_VERSION 170600
 			#define ASE_USING_SAMPLING_MACROS 1
@@ -1958,6 +2127,14 @@ Shader "Vegetation_Branch"
 			CBUFFER_START( UnityPerMaterial )
 			float4 _Albedo_ST;
 			float4 _MaskMap_ST;
+			float3 _TrunkBendDirection;
+			float3 _HWBakeSize;
+			float3 _HWBakeMin;
+			float3 _BranchBendDirection;
+			float _TrunkBendStrength;
+			float _WindNoiseSpeed;
+			float _WindNoiseScale;
+			float _BranchBendStrength;
 			float _ACT;
 			float4 _EmissionColor;
 			float _AlphaCutoff;
@@ -2046,6 +2223,10 @@ Shader "Vegetation_Branch"
             #include "Packages/com.unity.render-pipelines.high-definition/Runtime/ShaderLibrary/VisualEffectVertex.hlsl"
         	#endif
 
+			#include "TreeWind.hlsl"
+			#define ASE_NEEDS_VERT_POSITION
+			#define ASE_NEEDS_TEXTURE_COORDINATES2
+			#define ASE_NEEDS_TEXTURE_COORDINATES3
 			#define ASE_NEEDS_TEXTURE_COORDINATES0
 
 
@@ -2062,6 +2243,9 @@ Shader "Vegetation_Branch"
 				float3 positionOS : POSITION;
 				float3 normalOS : NORMAL;
 				float4 tangentOS : TANGENT;
+				float4 ase_color : COLOR;
+				float4 ase_texcoord2 : TEXCOORD2;
+				float4 ase_texcoord3 : TEXCOORD3;
 				float4 ase_texcoord : TEXCOORD0;
 				UNITY_VERTEX_INPUT_INSTANCE_ID
 			};
@@ -2080,7 +2264,35 @@ Shader "Vegetation_Branch"
 				#endif
 			};
 
+			float3 mod2D289( float3 x ) { return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0; }
+			float2 mod2D289( float2 x ) { return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0; }
+			float3 permute( float3 x ) { return mod2D289( ( ( x * 34.0 ) + 1.0 ) * x ); }
+			float snoise( float2 v )
+			{
+				const float4 C = float4( 0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439 );
+				float2 i = floor( v + dot( v, C.yy ) );
+				float2 x0 = v - i + dot( i, C.xx );
+				float2 i1;
+				i1 = ( x0.x > x0.y ) ? float2( 1.0, 0.0 ) : float2( 0.0, 1.0 );
+				float4 x12 = x0.xyxy + C.xxzz;
+				x12.xy -= i1;
+				i = mod2D289( i );
+				float3 p = permute( permute( i.y + float3( 0.0, i1.y, 1.0 ) ) + i.x + float3( 0.0, i1.x, 1.0 ) );
+				float3 m = max( 0.5 - float3( dot( x0, x0 ), dot( x12.xy, x12.xy ), dot( x12.zw, x12.zw ) ), 0.0 );
+				m = m * m;
+				m = m * m;
+				float3 x = 2.0 * frac( p * C.www ) - 1.0;
+				float3 h = abs( x ) - 0.5;
+				float3 ox = floor( x + 0.5 );
+				float3 a0 = x - ox;
+				m *= 1.79284291400159 - 0.85373472095314 * ( a0 * a0 + h * h );
+				float3 g;
+				g.x = a0.x * x0.x + h.x * x0.y;
+				g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+				return 130.0 * dot( m, g );
+			}
 			
+
 			void BuildSurfaceData(FragInputs fragInputs, inout GlobalSurfaceDescription surfaceDescription, float3 V, PositionInputs posInput, out SurfaceData surfaceData, out float3 bentNormalWS)
 			{
 				ZERO_INITIALIZE(SurfaceData, surfaceData);
@@ -2292,6 +2504,41 @@ Shader "Vegetation_Branch"
 				UNITY_TRANSFER_INSTANCE_ID(inputMesh, output);
 				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO( output );
 
+				float3 PositionOS12 = inputMesh.positionOS;
+				float3 DirectionWS12 = _TrunkBendDirection;
+				float BendStrength26 = _TrunkBendStrength;
+				float Strength12 = BendStrength26;
+				float BranchWeight31 = inputMesh.ase_color.a;
+				float BranchWeight12 = BranchWeight31;
+				float3 appendResult30 = (float3(inputMesh.ase_color.r , inputMesh.ase_color.g , inputMesh.ase_color.b));
+				float3 PivotOS37 = ( ( appendResult30 * _HWBakeSize ) + _HWBakeMin );
+				float3 PivotOS12 = PivotOS37;
+				float TrunkHeight50 = ( _HWBakeMin.y + _HWBakeSize.y );
+				float3 temp_cast_0 = (TrunkHeight50).xxx;
+				float3 TrunkHeight12 = temp_cast_0;
+				float3 temp_cast_1 = (100.0).xxx;
+				float3 TrunkMaxAngleDegrees12 = temp_cast_1;
+				float3 temp_cast_2 = (100.0).xxx;
+				float3 BranchMaxAngleDegrees12 = temp_cast_2;
+				float3 BranchDirectionWS12 = _BranchBendDirection;
+				float4 transform130 = mul(GetObjectToWorldMatrix(),float4( PivotOS37 , 0.0 ));
+				transform130.xyz = GetAbsolutePositionWS((transform130).xyz);
+				float3 TrunkBendDirection101 = _TrunkBendDirection;
+				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
+				float2 NoiseUV137 = ( (transform130).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
+				float simplePerlin2D18 = snoise( NoiseUV137*_WindNoiseScale );
+				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
+				float temp_output_69_0 = ( _BranchBendStrength * 0.2 );
+				float BranchStrength12 = (  (-temp_output_69_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_69_0 - -temp_output_69_0 ) / ( 1.0 - 0.0 ) ) + _BranchBendStrength );
+				float2 texCoord133 = inputMesh.ase_texcoord2.xy * float2( 1,1 ) + float2( 0,0 );
+				float2 texCoord134 = inputMesh.ase_texcoord3.xy * float2( 1,1 ) + float2( 0,0 );
+				float3 appendResult42 = (float3(texCoord133 , texCoord134.x));
+				float3 TipOS44 = ( _HWBakeMin + ( _HWBakeSize * appendResult42 ) );
+				float3 TipOS12 = TipOS44;
+				float BranchMaxAngleFromUpDegrees12 = 120.0;
+				float3 localTreeWind12 = TreeWind( PositionOS12 , DirectionWS12 , Strength12 , BranchWeight12 , PivotOS12 , TrunkHeight12 , TrunkMaxAngleDegrees12 , BranchMaxAngleDegrees12 , BranchDirectionWS12 , BranchStrength12 , TipOS12 , BranchMaxAngleFromUpDegrees12 );
+				float3 VertexOffset73 = localTreeWind12;
+				
 				output.ase_texcoord3.xy = inputMesh.ase_texcoord.xy;
 				
 				//setting value to unused interpolator channels and avoid initialization warnings
@@ -2302,7 +2549,7 @@ Shader "Vegetation_Branch"
 				#else
 				float3 defaultVertexValue = float3( 0, 0, 0 );
 				#endif
-				float3 vertexValue = defaultVertexValue;
+				float3 vertexValue = VertexOffset73;
 
 				#ifdef ASE_ABSOLUTE_VERTEX_POS
 				inputMesh.positionOS.xyz = vertexValue;
@@ -2330,6 +2577,9 @@ Shader "Vegetation_Branch"
 				float3 positionOS : INTERNALTESSPOS;
 				float3 normalOS : NORMAL;
 				float4 tangentOS : TANGENT;
+				float4 ase_color : COLOR;
+				float4 ase_texcoord2 : TEXCOORD2;
+				float4 ase_texcoord3 : TEXCOORD3;
 				float4 ase_texcoord : TEXCOORD0;
 
 				UNITY_VERTEX_INPUT_INSTANCE_ID
@@ -2349,6 +2599,9 @@ Shader "Vegetation_Branch"
 				o.positionOS = v.positionOS;
 				o.normalOS = v.normalOS;
 				o.tangentOS = v.tangentOS;
+				o.ase_color = v.ase_color;
+				o.ase_texcoord2 = v.ase_texcoord2;
+				o.ase_texcoord3 = v.ase_texcoord3;
 				o.ase_texcoord = v.ase_texcoord;
 				return o;
 			}
@@ -2394,6 +2647,9 @@ Shader "Vegetation_Branch"
 				o.positionOS = patch[0].positionOS * bary.x + patch[1].positionOS * bary.y + patch[2].positionOS * bary.z;
 				o.normalOS = patch[0].normalOS * bary.x + patch[1].normalOS * bary.y + patch[2].normalOS * bary.z;
 				o.tangentOS = patch[0].tangentOS * bary.x + patch[1].tangentOS * bary.y + patch[2].tangentOS * bary.z;
+				o.ase_color = patch[0].ase_color * bary.x + patch[1].ase_color * bary.y + patch[2].ase_color * bary.z;
+				o.ase_texcoord2 = patch[0].ase_texcoord2 * bary.x + patch[1].ase_texcoord2 * bary.y + patch[2].ase_texcoord2 * bary.z;
+				o.ase_texcoord3 = patch[0].ase_texcoord3 * bary.x + patch[1].ase_texcoord3 * bary.y + patch[2].ase_texcoord3 * bary.z;
 				o.ase_texcoord = patch[0].ase_texcoord * bary.x + patch[1].ase_texcoord * bary.y + patch[2].ase_texcoord * bary.z;
 				#if defined(ASE_PHONG_TESSELLATION)
 				float3 pp[3];
@@ -2557,6 +2813,7 @@ Shader "Vegetation_Branch"
 			#pragma shader_feature_local _DOUBLESIDED_ON
 			#pragma shader_feature_local_fragment _DISABLE_DECALS
 			#define _AMBIENT_OCCLUSION 1
+			#define HAVE_MESH_MODIFICATION
 			#define ASE_VERSION 19914
 			#define ASE_SRP_VERSION 170600
 			#define ASE_USING_SAMPLING_MACROS 1
@@ -2645,6 +2902,14 @@ Shader "Vegetation_Branch"
 			CBUFFER_START( UnityPerMaterial )
 			float4 _Albedo_ST;
 			float4 _MaskMap_ST;
+			float3 _TrunkBendDirection;
+			float3 _HWBakeSize;
+			float3 _HWBakeMin;
+			float3 _BranchBendDirection;
+			float _TrunkBendStrength;
+			float _WindNoiseSpeed;
+			float _WindNoiseScale;
+			float _BranchBendStrength;
 			float _ACT;
 			float4 _EmissionColor;
 			float _AlphaCutoff;
@@ -2734,6 +2999,10 @@ Shader "Vegetation_Branch"
             #include "Packages/com.unity.render-pipelines.high-definition/Runtime/ShaderLibrary/VisualEffectVertex.hlsl"
         	#endif
 
+			#include "TreeWind.hlsl"
+			#define ASE_NEEDS_VERT_POSITION
+			#define ASE_NEEDS_TEXTURE_COORDINATES2
+			#define ASE_NEEDS_TEXTURE_COORDINATES3
 			#define ASE_NEEDS_TEXTURE_COORDINATES0
 
 
@@ -2750,6 +3019,9 @@ Shader "Vegetation_Branch"
 				float3 positionOS : POSITION;
 				float3 normalOS : NORMAL;
 				float4 tangentOS : TANGENT;
+				float4 ase_color : COLOR;
+				float4 ase_texcoord2 : TEXCOORD2;
+				float4 ase_texcoord3 : TEXCOORD3;
 				float4 ase_texcoord : TEXCOORD0;
 				UNITY_VERTEX_INPUT_INSTANCE_ID
 			};
@@ -2768,7 +3040,35 @@ Shader "Vegetation_Branch"
 				#endif
 			};
 
+			float3 mod2D289( float3 x ) { return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0; }
+			float2 mod2D289( float2 x ) { return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0; }
+			float3 permute( float3 x ) { return mod2D289( ( ( x * 34.0 ) + 1.0 ) * x ); }
+			float snoise( float2 v )
+			{
+				const float4 C = float4( 0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439 );
+				float2 i = floor( v + dot( v, C.yy ) );
+				float2 x0 = v - i + dot( i, C.xx );
+				float2 i1;
+				i1 = ( x0.x > x0.y ) ? float2( 1.0, 0.0 ) : float2( 0.0, 1.0 );
+				float4 x12 = x0.xyxy + C.xxzz;
+				x12.xy -= i1;
+				i = mod2D289( i );
+				float3 p = permute( permute( i.y + float3( 0.0, i1.y, 1.0 ) ) + i.x + float3( 0.0, i1.x, 1.0 ) );
+				float3 m = max( 0.5 - float3( dot( x0, x0 ), dot( x12.xy, x12.xy ), dot( x12.zw, x12.zw ) ), 0.0 );
+				m = m * m;
+				m = m * m;
+				float3 x = 2.0 * frac( p * C.www ) - 1.0;
+				float3 h = abs( x ) - 0.5;
+				float3 ox = floor( x + 0.5 );
+				float3 a0 = x - ox;
+				m *= 1.79284291400159 - 0.85373472095314 * ( a0 * a0 + h * h );
+				float3 g;
+				g.x = a0.x * x0.x + h.x * x0.y;
+				g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+				return 130.0 * dot( m, g );
+			}
 			
+
 			void BuildSurfaceData(FragInputs fragInputs, inout GlobalSurfaceDescription surfaceDescription, float3 V, PositionInputs posInput, out SurfaceData surfaceData, out float3 bentNormalWS)
 			{
 				ZERO_INITIALIZE(SurfaceData, surfaceData);
@@ -2981,6 +3281,41 @@ Shader "Vegetation_Branch"
 				UNITY_TRANSFER_INSTANCE_ID(inputMesh, output);
 				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO( output );
 
+				float3 PositionOS12 = inputMesh.positionOS;
+				float3 DirectionWS12 = _TrunkBendDirection;
+				float BendStrength26 = _TrunkBendStrength;
+				float Strength12 = BendStrength26;
+				float BranchWeight31 = inputMesh.ase_color.a;
+				float BranchWeight12 = BranchWeight31;
+				float3 appendResult30 = (float3(inputMesh.ase_color.r , inputMesh.ase_color.g , inputMesh.ase_color.b));
+				float3 PivotOS37 = ( ( appendResult30 * _HWBakeSize ) + _HWBakeMin );
+				float3 PivotOS12 = PivotOS37;
+				float TrunkHeight50 = ( _HWBakeMin.y + _HWBakeSize.y );
+				float3 temp_cast_0 = (TrunkHeight50).xxx;
+				float3 TrunkHeight12 = temp_cast_0;
+				float3 temp_cast_1 = (100.0).xxx;
+				float3 TrunkMaxAngleDegrees12 = temp_cast_1;
+				float3 temp_cast_2 = (100.0).xxx;
+				float3 BranchMaxAngleDegrees12 = temp_cast_2;
+				float3 BranchDirectionWS12 = _BranchBendDirection;
+				float4 transform130 = mul(GetObjectToWorldMatrix(),float4( PivotOS37 , 0.0 ));
+				transform130.xyz = GetAbsolutePositionWS((transform130).xyz);
+				float3 TrunkBendDirection101 = _TrunkBendDirection;
+				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
+				float2 NoiseUV137 = ( (transform130).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
+				float simplePerlin2D18 = snoise( NoiseUV137*_WindNoiseScale );
+				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
+				float temp_output_69_0 = ( _BranchBendStrength * 0.2 );
+				float BranchStrength12 = (  (-temp_output_69_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_69_0 - -temp_output_69_0 ) / ( 1.0 - 0.0 ) ) + _BranchBendStrength );
+				float2 texCoord133 = inputMesh.ase_texcoord2.xy * float2( 1,1 ) + float2( 0,0 );
+				float2 texCoord134 = inputMesh.ase_texcoord3.xy * float2( 1,1 ) + float2( 0,0 );
+				float3 appendResult42 = (float3(texCoord133 , texCoord134.x));
+				float3 TipOS44 = ( _HWBakeMin + ( _HWBakeSize * appendResult42 ) );
+				float3 TipOS12 = TipOS44;
+				float BranchMaxAngleFromUpDegrees12 = 120.0;
+				float3 localTreeWind12 = TreeWind( PositionOS12 , DirectionWS12 , Strength12 , BranchWeight12 , PivotOS12 , TrunkHeight12 , TrunkMaxAngleDegrees12 , BranchMaxAngleDegrees12 , BranchDirectionWS12 , BranchStrength12 , TipOS12 , BranchMaxAngleFromUpDegrees12 );
+				float3 VertexOffset73 = localTreeWind12;
+				
 				output.ase_texcoord3.xy = inputMesh.ase_texcoord.xy;
 				
 				//setting value to unused interpolator channels and avoid initialization warnings
@@ -2991,7 +3326,7 @@ Shader "Vegetation_Branch"
 				#else
 				float3 defaultVertexValue = float3( 0, 0, 0 );
 				#endif
-				float3 vertexValue = defaultVertexValue;
+				float3 vertexValue = VertexOffset73;
 
 				#ifdef ASE_ABSOLUTE_VERTEX_POS
 				inputMesh.positionOS.xyz = vertexValue;
@@ -3019,6 +3354,9 @@ Shader "Vegetation_Branch"
 				float3 positionOS : INTERNALTESSPOS;
 				float3 normalOS : NORMAL;
 				float4 tangentOS : TANGENT;
+				float4 ase_color : COLOR;
+				float4 ase_texcoord2 : TEXCOORD2;
+				float4 ase_texcoord3 : TEXCOORD3;
 				float4 ase_texcoord : TEXCOORD0;
 
 				UNITY_VERTEX_INPUT_INSTANCE_ID
@@ -3038,6 +3376,9 @@ Shader "Vegetation_Branch"
 				o.positionOS = v.positionOS;
 				o.normalOS = v.normalOS;
 				o.tangentOS = v.tangentOS;
+				o.ase_color = v.ase_color;
+				o.ase_texcoord2 = v.ase_texcoord2;
+				o.ase_texcoord3 = v.ase_texcoord3;
 				o.ase_texcoord = v.ase_texcoord;
 				return o;
 			}
@@ -3083,6 +3424,9 @@ Shader "Vegetation_Branch"
 				o.positionOS = patch[0].positionOS * bary.x + patch[1].positionOS * bary.y + patch[2].positionOS * bary.z;
 				o.normalOS = patch[0].normalOS * bary.x + patch[1].normalOS * bary.y + patch[2].normalOS * bary.z;
 				o.tangentOS = patch[0].tangentOS * bary.x + patch[1].tangentOS * bary.y + patch[2].tangentOS * bary.z;
+				o.ase_color = patch[0].ase_color * bary.x + patch[1].ase_color * bary.y + patch[2].ase_color * bary.z;
+				o.ase_texcoord2 = patch[0].ase_texcoord2 * bary.x + patch[1].ase_texcoord2 * bary.y + patch[2].ase_texcoord2 * bary.z;
+				o.ase_texcoord3 = patch[0].ase_texcoord3 * bary.x + patch[1].ase_texcoord3 * bary.y + patch[2].ase_texcoord3 * bary.z;
 				o.ase_texcoord = patch[0].ase_texcoord * bary.x + patch[1].ase_texcoord * bary.y + patch[2].ase_texcoord * bary.z;
 				#if defined(ASE_PHONG_TESSELLATION)
 				float3 pp[3];
@@ -3214,6 +3558,7 @@ Shader "Vegetation_Branch"
 			#pragma shader_feature_local _DOUBLESIDED_ON
 			#pragma shader_feature_local_fragment _DISABLE_DECALS
 			#define _AMBIENT_OCCLUSION 1
+			#define HAVE_MESH_MODIFICATION
 			#define ASE_VERSION 19914
 			#define ASE_SRP_VERSION 170600
 			#define ASE_USING_SAMPLING_MACROS 1
@@ -3304,6 +3649,14 @@ Shader "Vegetation_Branch"
 			CBUFFER_START( UnityPerMaterial )
 			float4 _Albedo_ST;
 			float4 _MaskMap_ST;
+			float3 _TrunkBendDirection;
+			float3 _HWBakeSize;
+			float3 _HWBakeMin;
+			float3 _BranchBendDirection;
+			float _TrunkBendStrength;
+			float _WindNoiseSpeed;
+			float _WindNoiseScale;
+			float _BranchBendStrength;
 			float _ACT;
 			float4 _EmissionColor;
 			float _AlphaCutoff;
@@ -3396,6 +3749,10 @@ Shader "Vegetation_Branch"
 				#define ENABLE_TERRAIN_PERPIXEL_NORMAL
 			#endif
 
+			#include "TreeWind.hlsl"
+			#define ASE_NEEDS_VERT_POSITION
+			#define ASE_NEEDS_TEXTURE_COORDINATES2
+			#define ASE_NEEDS_TEXTURE_COORDINATES3
 			#define ASE_NEEDS_TEXTURE_COORDINATES0
 
 
@@ -3413,7 +3770,9 @@ Shader "Vegetation_Branch"
 				float3 normalOS : NORMAL;
 				float4 tangentOS : TANGENT;
 				float4 uv0 : TEXCOORD0;
-				
+				float4 ase_color : COLOR;
+				float4 ase_texcoord2 : TEXCOORD2;
+				float4 ase_texcoord3 : TEXCOORD3;
 				UNITY_VERTEX_INPUT_INSTANCE_ID
 			};
 
@@ -3431,7 +3790,35 @@ Shader "Vegetation_Branch"
 				#endif
 			};
 
+			float3 mod2D289( float3 x ) { return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0; }
+			float2 mod2D289( float2 x ) { return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0; }
+			float3 permute( float3 x ) { return mod2D289( ( ( x * 34.0 ) + 1.0 ) * x ); }
+			float snoise( float2 v )
+			{
+				const float4 C = float4( 0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439 );
+				float2 i = floor( v + dot( v, C.yy ) );
+				float2 x0 = v - i + dot( i, C.xx );
+				float2 i1;
+				i1 = ( x0.x > x0.y ) ? float2( 1.0, 0.0 ) : float2( 0.0, 1.0 );
+				float4 x12 = x0.xyxy + C.xxzz;
+				x12.xy -= i1;
+				i = mod2D289( i );
+				float3 p = permute( permute( i.y + float3( 0.0, i1.y, 1.0 ) ) + i.x + float3( 0.0, i1.x, 1.0 ) );
+				float3 m = max( 0.5 - float3( dot( x0, x0 ), dot( x12.xy, x12.xy ), dot( x12.zw, x12.zw ) ), 0.0 );
+				m = m * m;
+				m = m * m;
+				float3 x = 2.0 * frac( p * C.www ) - 1.0;
+				float3 h = abs( x ) - 0.5;
+				float3 ox = floor( x + 0.5 );
+				float3 a0 = x - ox;
+				m *= 1.79284291400159 - 0.85373472095314 * ( a0 * a0 + h * h );
+				float3 g;
+				g.x = a0.x * x0.x + h.x * x0.y;
+				g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+				return 130.0 * dot( m, g );
+			}
 			
+
 			void BuildSurfaceData(FragInputs fragInputs, inout GlobalSurfaceDescription surfaceDescription, float3 V, PositionInputs posInput, out SurfaceData surfaceData, out float3 bentNormalWS)
 			{
 				ZERO_INITIALIZE(SurfaceData, surfaceData);
@@ -3651,6 +4038,41 @@ Shader "Vegetation_Branch"
 				UNITY_TRANSFER_INSTANCE_ID(inputMesh, output);
 				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO( output );
 
+				float3 PositionOS12 = inputMesh.positionOS;
+				float3 DirectionWS12 = _TrunkBendDirection;
+				float BendStrength26 = _TrunkBendStrength;
+				float Strength12 = BendStrength26;
+				float BranchWeight31 = inputMesh.ase_color.a;
+				float BranchWeight12 = BranchWeight31;
+				float3 appendResult30 = (float3(inputMesh.ase_color.r , inputMesh.ase_color.g , inputMesh.ase_color.b));
+				float3 PivotOS37 = ( ( appendResult30 * _HWBakeSize ) + _HWBakeMin );
+				float3 PivotOS12 = PivotOS37;
+				float TrunkHeight50 = ( _HWBakeMin.y + _HWBakeSize.y );
+				float3 temp_cast_0 = (TrunkHeight50).xxx;
+				float3 TrunkHeight12 = temp_cast_0;
+				float3 temp_cast_1 = (100.0).xxx;
+				float3 TrunkMaxAngleDegrees12 = temp_cast_1;
+				float3 temp_cast_2 = (100.0).xxx;
+				float3 BranchMaxAngleDegrees12 = temp_cast_2;
+				float3 BranchDirectionWS12 = _BranchBendDirection;
+				float4 transform130 = mul(GetObjectToWorldMatrix(),float4( PivotOS37 , 0.0 ));
+				transform130.xyz = GetAbsolutePositionWS((transform130).xyz);
+				float3 TrunkBendDirection101 = _TrunkBendDirection;
+				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
+				float2 NoiseUV137 = ( (transform130).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
+				float simplePerlin2D18 = snoise( NoiseUV137*_WindNoiseScale );
+				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
+				float temp_output_69_0 = ( _BranchBendStrength * 0.2 );
+				float BranchStrength12 = (  (-temp_output_69_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_69_0 - -temp_output_69_0 ) / ( 1.0 - 0.0 ) ) + _BranchBendStrength );
+				float2 texCoord133 = inputMesh.ase_texcoord2.xy * float2( 1,1 ) + float2( 0,0 );
+				float2 texCoord134 = inputMesh.ase_texcoord3.xy * float2( 1,1 ) + float2( 0,0 );
+				float3 appendResult42 = (float3(texCoord133 , texCoord134.x));
+				float3 TipOS44 = ( _HWBakeMin + ( _HWBakeSize * appendResult42 ) );
+				float3 TipOS12 = TipOS44;
+				float BranchMaxAngleFromUpDegrees12 = 120.0;
+				float3 localTreeWind12 = TreeWind( PositionOS12 , DirectionWS12 , Strength12 , BranchWeight12 , PivotOS12 , TrunkHeight12 , TrunkMaxAngleDegrees12 , BranchMaxAngleDegrees12 , BranchDirectionWS12 , BranchStrength12 , TipOS12 , BranchMaxAngleFromUpDegrees12 );
+				float3 VertexOffset73 = localTreeWind12;
+				
 				output.ase_texcoord3.xy = inputMesh.uv0.xy;
 				
 				//setting value to unused interpolator channels and avoid initialization warnings
@@ -3661,7 +4083,7 @@ Shader "Vegetation_Branch"
 				#else
 				float3 defaultVertexValue = float3( 0, 0, 0 );
 				#endif
-				float3 vertexValue = defaultVertexValue;
+				float3 vertexValue = VertexOffset73;
 
 				#ifdef ASE_ABSOLUTE_VERTEX_POS
 				inputMesh.positionOS.xyz = vertexValue;
@@ -3695,7 +4117,10 @@ Shader "Vegetation_Branch"
 				float3 normalOS : NORMAL;
 				float4 tangentOS : TANGENT;
 				float4 uv0 : TEXCOORD0;
-				
+				float4 ase_color : COLOR;
+				float4 ase_texcoord2 : TEXCOORD2;
+				float4 ase_texcoord3 : TEXCOORD3;
+
 				UNITY_VERTEX_INPUT_INSTANCE_ID
 			};
 
@@ -3714,7 +4139,9 @@ Shader "Vegetation_Branch"
 				o.normalOS = v.normalOS;
 				o.tangentOS = v.tangentOS;
 				o.uv0 = v.uv0;
-				
+				o.ase_color = v.ase_color;
+				o.ase_texcoord2 = v.ase_texcoord2;
+				o.ase_texcoord3 = v.ase_texcoord3;
 				return o;
 			}
 
@@ -3760,7 +4187,9 @@ Shader "Vegetation_Branch"
 				o.normalOS = patch[0].normalOS * bary.x + patch[1].normalOS * bary.y + patch[2].normalOS * bary.z;
 				o.tangentOS = patch[0].tangentOS * bary.x + patch[1].tangentOS * bary.y + patch[2].tangentOS * bary.z;
 				o.uv0 = patch[0].uv0 * bary.x + patch[1].uv0 * bary.y + patch[2].uv0 * bary.z;
-				
+				o.ase_color = patch[0].ase_color * bary.x + patch[1].ase_color * bary.y + patch[2].ase_color * bary.z;
+				o.ase_texcoord2 = patch[0].ase_texcoord2 * bary.x + patch[1].ase_texcoord2 * bary.y + patch[2].ase_texcoord2 * bary.z;
+				o.ase_texcoord3 = patch[0].ase_texcoord3 * bary.x + patch[1].ase_texcoord3 * bary.y + patch[2].ase_texcoord3 * bary.z;
 				#if defined(ASE_PHONG_TESSELLATION)
 				float3 pp[3];
 				for (int i = 0; i < 3; ++i)
@@ -3949,6 +4378,7 @@ Shader "Vegetation_Branch"
 			#pragma shader_feature_local _DOUBLESIDED_ON
 			#pragma shader_feature_local_fragment _DISABLE_DECALS
 			#define _AMBIENT_OCCLUSION 1
+			#define HAVE_MESH_MODIFICATION
 			#define ASE_VERSION 19914
 			#define ASE_SRP_VERSION 170600
 			#define ASE_USING_SAMPLING_MACROS 1
@@ -4046,6 +4476,14 @@ Shader "Vegetation_Branch"
 			CBUFFER_START( UnityPerMaterial )
 			float4 _Albedo_ST;
 			float4 _MaskMap_ST;
+			float3 _TrunkBendDirection;
+			float3 _HWBakeSize;
+			float3 _HWBakeMin;
+			float3 _BranchBendDirection;
+			float _TrunkBendStrength;
+			float _WindNoiseSpeed;
+			float _WindNoiseScale;
+			float _BranchBendStrength;
 			float _ACT;
 			float4 _EmissionColor;
 			float _AlphaCutoff;
@@ -4134,6 +4572,10 @@ Shader "Vegetation_Branch"
             #include "Packages/com.unity.render-pipelines.high-definition/Runtime/ShaderLibrary/VisualEffectVertex.hlsl"
         	#endif
 
+			#include "TreeWind.hlsl"
+			#define ASE_NEEDS_VERT_POSITION
+			#define ASE_NEEDS_TEXTURE_COORDINATES2
+			#define ASE_NEEDS_TEXTURE_COORDINATES3
 			#define ASE_NEEDS_TEXTURE_COORDINATES0
 
 
@@ -4152,6 +4594,9 @@ Shader "Vegetation_Branch"
 				float4 tangentOS : TANGENT;
 				float3 previousPositionOS : TEXCOORD4;
 				float3 precomputedVelocity : TEXCOORD5;
+				float4 ase_color : COLOR;
+				float4 ase_texcoord2 : TEXCOORD2;
+				float4 ase_texcoord3 : TEXCOORD3;
 				float4 ase_texcoord : TEXCOORD0;
 				UNITY_VERTEX_INPUT_INSTANCE_ID
 			};
@@ -4172,7 +4617,35 @@ Shader "Vegetation_Branch"
 				#endif
 			};
 
+			float3 mod2D289( float3 x ) { return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0; }
+			float2 mod2D289( float2 x ) { return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0; }
+			float3 permute( float3 x ) { return mod2D289( ( ( x * 34.0 ) + 1.0 ) * x ); }
+			float snoise( float2 v )
+			{
+				const float4 C = float4( 0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439 );
+				float2 i = floor( v + dot( v, C.yy ) );
+				float2 x0 = v - i + dot( i, C.xx );
+				float2 i1;
+				i1 = ( x0.x > x0.y ) ? float2( 1.0, 0.0 ) : float2( 0.0, 1.0 );
+				float4 x12 = x0.xyxy + C.xxzz;
+				x12.xy -= i1;
+				i = mod2D289( i );
+				float3 p = permute( permute( i.y + float3( 0.0, i1.y, 1.0 ) ) + i.x + float3( 0.0, i1.x, 1.0 ) );
+				float3 m = max( 0.5 - float3( dot( x0, x0 ), dot( x12.xy, x12.xy ), dot( x12.zw, x12.zw ) ), 0.0 );
+				m = m * m;
+				m = m * m;
+				float3 x = 2.0 * frac( p * C.www ) - 1.0;
+				float3 h = abs( x ) - 0.5;
+				float3 ox = floor( x + 0.5 );
+				float3 a0 = x - ox;
+				m *= 1.79284291400159 - 0.85373472095314 * ( a0 * a0 + h * h );
+				float3 g;
+				g.x = a0.x * x0.x + h.x * x0.y;
+				g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+				return 130.0 * dot( m, g );
+			}
 			
+
 			void BuildSurfaceData(FragInputs fragInputs, inout GlobalSurfaceDescription surfaceDescription, float3 V, PositionInputs posInput, out SurfaceData surfaceData, out float3 bentNormalWS)
 			{
 				ZERO_INITIALIZE(SurfaceData, surfaceData);
@@ -4384,6 +4857,41 @@ Shader "Vegetation_Branch"
 				// @diogo: local copy shadows the global; DXC rejects writes to globals
 				float4 _TimeParameters = float4( timeParameters, 0 );
 
+				float3 PositionOS12 = inputMesh.positionOS;
+				float3 DirectionWS12 = _TrunkBendDirection;
+				float BendStrength26 = _TrunkBendStrength;
+				float Strength12 = BendStrength26;
+				float BranchWeight31 = inputMesh.ase_color.a;
+				float BranchWeight12 = BranchWeight31;
+				float3 appendResult30 = (float3(inputMesh.ase_color.r , inputMesh.ase_color.g , inputMesh.ase_color.b));
+				float3 PivotOS37 = ( ( appendResult30 * _HWBakeSize ) + _HWBakeMin );
+				float3 PivotOS12 = PivotOS37;
+				float TrunkHeight50 = ( _HWBakeMin.y + _HWBakeSize.y );
+				float3 temp_cast_0 = (TrunkHeight50).xxx;
+				float3 TrunkHeight12 = temp_cast_0;
+				float3 temp_cast_1 = (100.0).xxx;
+				float3 TrunkMaxAngleDegrees12 = temp_cast_1;
+				float3 temp_cast_2 = (100.0).xxx;
+				float3 BranchMaxAngleDegrees12 = temp_cast_2;
+				float3 BranchDirectionWS12 = _BranchBendDirection;
+				float4 transform130 = mul(GetObjectToWorldMatrix(),float4( PivotOS37 , 0.0 ));
+				transform130.xyz = GetAbsolutePositionWS((transform130).xyz);
+				float3 TrunkBendDirection101 = _TrunkBendDirection;
+				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
+				float2 NoiseUV137 = ( (transform130).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
+				float simplePerlin2D18 = snoise( NoiseUV137*_WindNoiseScale );
+				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
+				float temp_output_69_0 = ( _BranchBendStrength * 0.2 );
+				float BranchStrength12 = (  (-temp_output_69_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_69_0 - -temp_output_69_0 ) / ( 1.0 - 0.0 ) ) + _BranchBendStrength );
+				float2 texCoord133 = inputMesh.ase_texcoord2.xy * float2( 1,1 ) + float2( 0,0 );
+				float2 texCoord134 = inputMesh.ase_texcoord3.xy * float2( 1,1 ) + float2( 0,0 );
+				float3 appendResult42 = (float3(texCoord133 , texCoord134.x));
+				float3 TipOS44 = ( _HWBakeMin + ( _HWBakeSize * appendResult42 ) );
+				float3 TipOS12 = TipOS44;
+				float BranchMaxAngleFromUpDegrees12 = 120.0;
+				float3 localTreeWind12 = TreeWind( PositionOS12 , DirectionWS12 , Strength12 , BranchWeight12 , PivotOS12 , TrunkHeight12 , TrunkMaxAngleDegrees12 , BranchMaxAngleDegrees12 , BranchDirectionWS12 , BranchStrength12 , TipOS12 , BranchMaxAngleFromUpDegrees12 );
+				float3 VertexOffset73 = localTreeWind12;
+				
 				output.ase_texcoord5.xy = inputMesh.ase_texcoord.xy;
 				
 				//setting value to unused interpolator channels and avoid initialization warnings
@@ -4394,7 +4902,7 @@ Shader "Vegetation_Branch"
 				#else
 				float3 defaultVertexValue = float3( 0, 0, 0 );
 				#endif
-				float3 vertexValue = defaultVertexValue;
+				float3 vertexValue = VertexOffset73;
 
 				#ifdef ASE_ABSOLUTE_VERTEX_POS
 				inputMesh.positionOS.xyz = vertexValue;
@@ -4502,6 +5010,9 @@ Shader "Vegetation_Branch"
 				#if defined(_ADD_PRECOMPUTED_VELOCITY)
 					float3 precomputedVelocity : TEXCOORD5;
 				#endif
+				float4 ase_color : COLOR;
+				float4 ase_texcoord2 : TEXCOORD2;
+				float4 ase_texcoord3 : TEXCOORD3;
 				float4 ase_texcoord : TEXCOORD0;
 
 				UNITY_VERTEX_INPUT_INSTANCE_ID
@@ -4525,6 +5036,9 @@ Shader "Vegetation_Branch"
 				#if defined(_ADD_PRECOMPUTED_VELOCITY)
 					o.precomputedVelocity = v.precomputedVelocity;
 				#endif
+				o.ase_color = v.ase_color;
+				o.ase_texcoord2 = v.ase_texcoord2;
+				o.ase_texcoord3 = v.ase_texcoord3;
 				o.ase_texcoord = v.ase_texcoord;
 				return o;
 			}
@@ -4574,6 +5088,9 @@ Shader "Vegetation_Branch"
 				#if defined(_ADD_PRECOMPUTED_VELOCITY)
 					o.precomputedVelocity = patch[0].precomputedVelocity * bary.x + patch[1].precomputedVelocity * bary.y + patch[2].precomputedVelocity * bary.z;
 				#endif
+				o.ase_color = patch[0].ase_color * bary.x + patch[1].ase_color * bary.y + patch[2].ase_color * bary.z;
+				o.ase_texcoord2 = patch[0].ase_texcoord2 * bary.x + patch[1].ase_texcoord2 * bary.y + patch[2].ase_texcoord2 * bary.z;
+				o.ase_texcoord3 = patch[0].ase_texcoord3 * bary.x + patch[1].ase_texcoord3 * bary.y + patch[2].ase_texcoord3 * bary.z;
 				o.ase_texcoord = patch[0].ase_texcoord * bary.x + patch[1].ase_texcoord * bary.y + patch[2].ase_texcoord * bary.z;
 				#if defined(ASE_PHONG_TESSELLATION)
 				float3 pp[3];
@@ -4762,6 +5279,7 @@ Shader "Vegetation_Branch"
 			#pragma shader_feature_local _DOUBLESIDED_ON
 			#pragma shader_feature_local_fragment _DISABLE_DECALS
 			#define _AMBIENT_OCCLUSION 1
+			#define HAVE_MESH_MODIFICATION
 			#define ASE_VERSION 19914
 			#define ASE_SRP_VERSION 170600
 			#define ASE_USING_SAMPLING_MACROS 1
@@ -4886,6 +5404,14 @@ Shader "Vegetation_Branch"
 			CBUFFER_START( UnityPerMaterial )
 			float4 _Albedo_ST;
 			float4 _MaskMap_ST;
+			float3 _TrunkBendDirection;
+			float3 _HWBakeSize;
+			float3 _HWBakeMin;
+			float3 _BranchBendDirection;
+			float _TrunkBendStrength;
+			float _WindNoiseSpeed;
+			float _WindNoiseScale;
+			float _BranchBendStrength;
 			float _ACT;
 			float4 _EmissionColor;
 			float _AlphaCutoff;
@@ -4983,6 +5509,11 @@ Shader "Vegetation_Branch"
 				#define ENABLE_TERRAIN_PERPIXEL_NORMAL
 			#endif
 
+			#include "TreeWind.hlsl"
+			#define ASE_NEEDS_VERT_POSITION
+			#define ASE_NEEDS_TEXTURE_COORDINATES2
+			#define ASE_NEEDS_VERT_TEXTURE_COORDINATES2
+			#define ASE_NEEDS_TEXTURE_COORDINATES3
 			#define ASE_NEEDS_TEXTURE_COORDINATES0
 			#define ASE_NEEDS_FRAG_TEXTURE_COORDINATES0
 
@@ -5005,7 +5536,8 @@ Shader "Vegetation_Branch"
 				float4 uv2 : TEXCOORD2;
 				float3 previousPositionOS : TEXCOORD4;
 				float3 precomputedVelocity : TEXCOORD5;
-				
+				float4 ase_color : COLOR;
+				float4 ase_texcoord3 : TEXCOORD3;
 				UNITY_VERTEX_INPUT_INSTANCE_ID
 			};
 
@@ -5030,7 +5562,35 @@ Shader "Vegetation_Branch"
 				#endif
 			};
 
+			float3 mod2D289( float3 x ) { return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0; }
+			float2 mod2D289( float2 x ) { return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0; }
+			float3 permute( float3 x ) { return mod2D289( ( ( x * 34.0 ) + 1.0 ) * x ); }
+			float snoise( float2 v )
+			{
+				const float4 C = float4( 0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439 );
+				float2 i = floor( v + dot( v, C.yy ) );
+				float2 x0 = v - i + dot( i, C.xx );
+				float2 i1;
+				i1 = ( x0.x > x0.y ) ? float2( 1.0, 0.0 ) : float2( 0.0, 1.0 );
+				float4 x12 = x0.xyxy + C.xxzz;
+				x12.xy -= i1;
+				i = mod2D289( i );
+				float3 p = permute( permute( i.y + float3( 0.0, i1.y, 1.0 ) ) + i.x + float3( 0.0, i1.x, 1.0 ) );
+				float3 m = max( 0.5 - float3( dot( x0, x0 ), dot( x12.xy, x12.xy ), dot( x12.zw, x12.zw ) ), 0.0 );
+				m = m * m;
+				m = m * m;
+				float3 x = 2.0 * frac( p * C.www ) - 1.0;
+				float3 h = abs( x ) - 0.5;
+				float3 ox = floor( x + 0.5 );
+				float3 a0 = x - ox;
+				m *= 1.79284291400159 - 0.85373472095314 * ( a0 * a0 + h * h );
+				float3 g;
+				g.x = a0.x * x0.x + h.x * x0.y;
+				g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+				return 130.0 * dot( m, g );
+			}
 			
+
 			void BuildSurfaceData(FragInputs fragInputs, inout GlobalSurfaceDescription surfaceDescription, float3 V, PositionInputs posInput, out SurfaceData surfaceData, out float3 bentNormalWS)
 			{
 				ZERO_INITIALIZE(SurfaceData, surfaceData);
@@ -5287,6 +5847,40 @@ Shader "Vegetation_Branch"
 				// @diogo: local copy shadows the global; DXC rejects writes to globals
 				float4 _TimeParameters = float4( timeParameters, 0 );
 
+				float3 PositionOS12 = inputMesh.positionOS;
+				float3 DirectionWS12 = _TrunkBendDirection;
+				float BendStrength26 = _TrunkBendStrength;
+				float Strength12 = BendStrength26;
+				float BranchWeight31 = inputMesh.ase_color.a;
+				float BranchWeight12 = BranchWeight31;
+				float3 appendResult30 = (float3(inputMesh.ase_color.r , inputMesh.ase_color.g , inputMesh.ase_color.b));
+				float3 PivotOS37 = ( ( appendResult30 * _HWBakeSize ) + _HWBakeMin );
+				float3 PivotOS12 = PivotOS37;
+				float TrunkHeight50 = ( _HWBakeMin.y + _HWBakeSize.y );
+				float3 temp_cast_0 = (TrunkHeight50).xxx;
+				float3 TrunkHeight12 = temp_cast_0;
+				float3 temp_cast_1 = (100.0).xxx;
+				float3 TrunkMaxAngleDegrees12 = temp_cast_1;
+				float3 temp_cast_2 = (100.0).xxx;
+				float3 BranchMaxAngleDegrees12 = temp_cast_2;
+				float3 BranchDirectionWS12 = _BranchBendDirection;
+				float4 transform130 = mul(GetObjectToWorldMatrix(),float4( PivotOS37 , 0.0 ));
+				transform130.xyz = GetAbsolutePositionWS((transform130).xyz);
+				float3 TrunkBendDirection101 = _TrunkBendDirection;
+				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
+				float2 NoiseUV137 = ( (transform130).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
+				float simplePerlin2D18 = snoise( NoiseUV137*_WindNoiseScale );
+				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
+				float temp_output_69_0 = ( _BranchBendStrength * 0.2 );
+				float BranchStrength12 = (  (-temp_output_69_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_69_0 - -temp_output_69_0 ) / ( 1.0 - 0.0 ) ) + _BranchBendStrength );
+				float2 texCoord133 = inputMesh.uv2.xy * float2( 1,1 ) + float2( 0,0 );
+				float2 texCoord134 = inputMesh.ase_texcoord3.xy * float2( 1,1 ) + float2( 0,0 );
+				float3 appendResult42 = (float3(texCoord133 , texCoord134.x));
+				float3 TipOS44 = ( _HWBakeMin + ( _HWBakeSize * appendResult42 ) );
+				float3 TipOS12 = TipOS44;
+				float BranchMaxAngleFromUpDegrees12 = 120.0;
+				float3 localTreeWind12 = TreeWind( PositionOS12 , DirectionWS12 , Strength12 , BranchWeight12 , PivotOS12 , TrunkHeight12 , TrunkMaxAngleDegrees12 , BranchMaxAngleDegrees12 , BranchDirectionWS12 , BranchStrength12 , TipOS12 , BranchMaxAngleFromUpDegrees12 );
+				float3 VertexOffset73 = localTreeWind12;
 				
 
 				#ifdef ASE_ABSOLUTE_VERTEX_POS
@@ -5294,7 +5888,7 @@ Shader "Vegetation_Branch"
 				#else
 				float3 defaultVertexValue = float3( 0, 0, 0 );
 				#endif
-				float3 vertexValue = defaultVertexValue;
+				float3 vertexValue = VertexOffset73;
 
 				#ifdef ASE_ABSOLUTE_VERTEX_POS
 				inputMesh.positionOS.xyz = vertexValue;
@@ -5400,7 +5994,9 @@ Shader "Vegetation_Branch"
 				float4 uv0 : TEXCOORD0;
 				float4 uv1 : TEXCOORD1;
 				float4 uv2 : TEXCOORD2;
-				
+				float4 ase_color : COLOR;
+				float4 ase_texcoord3 : TEXCOORD3;
+
 				UNITY_VERTEX_INPUT_INSTANCE_ID
 			};
 
@@ -5421,7 +6017,8 @@ Shader "Vegetation_Branch"
 				o.uv0 = v.uv0;
 				o.uv1 = v.uv1;
 				o.uv2 = v.uv2;
-				
+				o.ase_color = v.ase_color;
+				o.ase_texcoord3 = v.ase_texcoord3;
 				return o;
 			}
 
@@ -5469,7 +6066,8 @@ Shader "Vegetation_Branch"
 				o.uv0 = patch[0].uv0 * bary.x + patch[1].uv0 * bary.y + patch[2].uv0 * bary.z;
 				o.uv1 = patch[0].uv1 * bary.x + patch[1].uv1 * bary.y + patch[2].uv1 * bary.z;
 				o.uv2 = patch[0].uv2 * bary.x + patch[1].uv2 * bary.y + patch[2].uv2 * bary.z;
-				
+				o.ase_color = patch[0].ase_color * bary.x + patch[1].ase_color * bary.y + patch[2].ase_color * bary.z;
+				o.ase_texcoord3 = patch[0].ase_texcoord3 * bary.x + patch[1].ase_texcoord3 * bary.y + patch[2].ase_texcoord3 * bary.z;
 				#if defined(ASE_PHONG_TESSELLATION)
 				float3 pp[3];
 				for (int i = 0; i < 3; ++i)
@@ -5829,6 +6427,7 @@ Shader "Vegetation_Branch"
 			#pragma shader_feature_local _DOUBLESIDED_ON
 			#pragma shader_feature_local_fragment _DISABLE_DECALS
 			#define _AMBIENT_OCCLUSION 1
+			#define HAVE_MESH_MODIFICATION
 			#define ASE_VERSION 19914
 			#define ASE_SRP_VERSION 170600
 			#define ASE_USING_SAMPLING_MACROS 1
@@ -5921,6 +6520,14 @@ Shader "Vegetation_Branch"
             CBUFFER_START( UnityPerMaterial )
 			float4 _Albedo_ST;
 			float4 _MaskMap_ST;
+			float3 _TrunkBendDirection;
+			float3 _HWBakeSize;
+			float3 _HWBakeMin;
+			float3 _BranchBendDirection;
+			float _TrunkBendStrength;
+			float _WindNoiseSpeed;
+			float _WindNoiseScale;
+			float _BranchBendStrength;
 			float _ACT;
 			float4 _EmissionColor;
 			float _AlphaCutoff;
@@ -6005,6 +6612,10 @@ Shader "Vegetation_Branch"
 
 			#include "Packages/com.unity.render-pipelines.high-definition/Runtime/Material/Decal/DecalUtilities.hlsl"
 
+			#include "TreeWind.hlsl"
+			#define ASE_NEEDS_VERT_POSITION
+			#define ASE_NEEDS_TEXTURE_COORDINATES2
+			#define ASE_NEEDS_TEXTURE_COORDINATES3
 			#define ASE_NEEDS_TEXTURE_COORDINATES0
 
 
@@ -6021,6 +6632,9 @@ Shader "Vegetation_Branch"
 				float3 positionOS : POSITION;
 				float3 normalOS : NORMAL;
 				float4 tangentOS : TANGENT;
+				float4 ase_color : COLOR;
+				float4 ase_texcoord2 : TEXCOORD2;
+				float4 ase_texcoord3 : TEXCOORD3;
 				float4 ase_texcoord : TEXCOORD0;
 				UNITY_VERTEX_INPUT_INSTANCE_ID
 			};
@@ -6039,7 +6653,35 @@ Shader "Vegetation_Branch"
 				#endif
 			};
 
+			float3 mod2D289( float3 x ) { return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0; }
+			float2 mod2D289( float2 x ) { return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0; }
+			float3 permute( float3 x ) { return mod2D289( ( ( x * 34.0 ) + 1.0 ) * x ); }
+			float snoise( float2 v )
+			{
+				const float4 C = float4( 0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439 );
+				float2 i = floor( v + dot( v, C.yy ) );
+				float2 x0 = v - i + dot( i, C.xx );
+				float2 i1;
+				i1 = ( x0.x > x0.y ) ? float2( 1.0, 0.0 ) : float2( 0.0, 1.0 );
+				float4 x12 = x0.xyxy + C.xxzz;
+				x12.xy -= i1;
+				i = mod2D289( i );
+				float3 p = permute( permute( i.y + float3( 0.0, i1.y, 1.0 ) ) + i.x + float3( 0.0, i1.x, 1.0 ) );
+				float3 m = max( 0.5 - float3( dot( x0, x0 ), dot( x12.xy, x12.xy ), dot( x12.zw, x12.zw ) ), 0.0 );
+				m = m * m;
+				m = m * m;
+				float3 x = 2.0 * frac( p * C.www ) - 1.0;
+				float3 h = abs( x ) - 0.5;
+				float3 ox = floor( x + 0.5 );
+				float3 a0 = x - ox;
+				m *= 1.79284291400159 - 0.85373472095314 * ( a0 * a0 + h * h );
+				float3 g;
+				g.x = a0.x * x0.x + h.x * x0.y;
+				g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+				return 130.0 * dot( m, g );
+			}
 			
+
 			// Get Surface And BuiltinData
 			void GetSurfaceAndBuiltinData(GlobalSurfaceDescription surfaceDescription, FragInputs fragInputs, float3 V, inout PositionInputs posInput, out SurfaceData surfaceData, out BuiltinData builtinData)
 			{
@@ -6106,6 +6748,41 @@ Shader "Vegetation_Branch"
 				UNITY_TRANSFER_INSTANCE_ID(inputMesh, output);
 				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO( output );
 
+				float3 PositionOS12 = inputMesh.positionOS;
+				float3 DirectionWS12 = _TrunkBendDirection;
+				float BendStrength26 = _TrunkBendStrength;
+				float Strength12 = BendStrength26;
+				float BranchWeight31 = inputMesh.ase_color.a;
+				float BranchWeight12 = BranchWeight31;
+				float3 appendResult30 = (float3(inputMesh.ase_color.r , inputMesh.ase_color.g , inputMesh.ase_color.b));
+				float3 PivotOS37 = ( ( appendResult30 * _HWBakeSize ) + _HWBakeMin );
+				float3 PivotOS12 = PivotOS37;
+				float TrunkHeight50 = ( _HWBakeMin.y + _HWBakeSize.y );
+				float3 temp_cast_0 = (TrunkHeight50).xxx;
+				float3 TrunkHeight12 = temp_cast_0;
+				float3 temp_cast_1 = (100.0).xxx;
+				float3 TrunkMaxAngleDegrees12 = temp_cast_1;
+				float3 temp_cast_2 = (100.0).xxx;
+				float3 BranchMaxAngleDegrees12 = temp_cast_2;
+				float3 BranchDirectionWS12 = _BranchBendDirection;
+				float4 transform130 = mul(GetObjectToWorldMatrix(),float4( PivotOS37 , 0.0 ));
+				transform130.xyz = GetAbsolutePositionWS((transform130).xyz);
+				float3 TrunkBendDirection101 = _TrunkBendDirection;
+				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
+				float2 NoiseUV137 = ( (transform130).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
+				float simplePerlin2D18 = snoise( NoiseUV137*_WindNoiseScale );
+				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
+				float temp_output_69_0 = ( _BranchBendStrength * 0.2 );
+				float BranchStrength12 = (  (-temp_output_69_0 + ( simplePerlin2D18 - 0.0 ) * ( temp_output_69_0 - -temp_output_69_0 ) / ( 1.0 - 0.0 ) ) + _BranchBendStrength );
+				float2 texCoord133 = inputMesh.ase_texcoord2.xy * float2( 1,1 ) + float2( 0,0 );
+				float2 texCoord134 = inputMesh.ase_texcoord3.xy * float2( 1,1 ) + float2( 0,0 );
+				float3 appendResult42 = (float3(texCoord133 , texCoord134.x));
+				float3 TipOS44 = ( _HWBakeMin + ( _HWBakeSize * appendResult42 ) );
+				float3 TipOS12 = TipOS44;
+				float BranchMaxAngleFromUpDegrees12 = 120.0;
+				float3 localTreeWind12 = TreeWind( PositionOS12 , DirectionWS12 , Strength12 , BranchWeight12 , PivotOS12 , TrunkHeight12 , TrunkMaxAngleDegrees12 , BranchMaxAngleDegrees12 , BranchDirectionWS12 , BranchStrength12 , TipOS12 , BranchMaxAngleFromUpDegrees12 );
+				float3 VertexOffset73 = localTreeWind12;
+				
 				output.ase_texcoord3.xy = inputMesh.ase_texcoord.xy;
 				
 				//setting value to unused interpolator channels and avoid initialization warnings
@@ -6116,7 +6793,7 @@ Shader "Vegetation_Branch"
 				#else
 				float3 defaultVertexValue = float3( 0, 0, 0 );
 				#endif
-				float3 vertexValue = defaultVertexValue;
+				float3 vertexValue = VertexOffset73;
 
 				#ifdef ASE_ABSOLUTE_VERTEX_POS
 				inputMesh.positionOS.xyz = vertexValue;
@@ -6144,6 +6821,9 @@ Shader "Vegetation_Branch"
 				float3 positionOS : INTERNALTESSPOS;
 				float3 normalOS : NORMAL;
 				float4 tangentOS : TANGENT;
+				float4 ase_color : COLOR;
+				float4 ase_texcoord2 : TEXCOORD2;
+				float4 ase_texcoord3 : TEXCOORD3;
 				float4 ase_texcoord : TEXCOORD0;
 
 				UNITY_VERTEX_INPUT_INSTANCE_ID
@@ -6163,6 +6843,9 @@ Shader "Vegetation_Branch"
 				o.positionOS = v.positionOS;
 				o.normalOS = v.normalOS;
 				o.tangentOS = v.tangentOS;
+				o.ase_color = v.ase_color;
+				o.ase_texcoord2 = v.ase_texcoord2;
+				o.ase_texcoord3 = v.ase_texcoord3;
 				o.ase_texcoord = v.ase_texcoord;
 				return o;
 			}
@@ -6208,6 +6891,9 @@ Shader "Vegetation_Branch"
 				o.positionOS = patch[0].positionOS * bary.x + patch[1].positionOS * bary.y + patch[2].positionOS * bary.z;
 				o.normalOS = patch[0].normalOS * bary.x + patch[1].normalOS * bary.y + patch[2].normalOS * bary.z;
 				o.tangentOS = patch[0].tangentOS * bary.x + patch[1].tangentOS * bary.y + patch[2].tangentOS * bary.z;
+				o.ase_color = patch[0].ase_color * bary.x + patch[1].ase_color * bary.y + patch[2].ase_color * bary.z;
+				o.ase_texcoord2 = patch[0].ase_texcoord2 * bary.x + patch[1].ase_texcoord2 * bary.y + patch[2].ase_texcoord2 * bary.z;
+				o.ase_texcoord3 = patch[0].ase_texcoord3 * bary.x + patch[1].ase_texcoord3 * bary.y + patch[2].ase_texcoord3 * bary.z;
 				o.ase_texcoord = patch[0].ase_texcoord * bary.x + patch[1].ase_texcoord * bary.y + patch[2].ase_texcoord * bary.z;
 				#if defined(ASE_PHONG_TESSELLATION)
 				float3 pp[3];
@@ -6330,34 +7016,44 @@ Shader "Vegetation_Branch"
 }
 /*ASEBEGIN
 Version=19914
-{"type":"AmplifyShaderEditor.CommentaryNode, AmplifyShaderEditor","id":25,"pos":[-4580.118,-246],"params":["Inherit","False","2846.911","1564.641","Comment","25","65","66","72","71","26","70","24","69","20","21","18","23","22","19","17","64","16","15","102","103","105","106","107","129","130","Strength","1,1,1,1","0","0"]}
-{"type":"AmplifyShaderEditor.CommentaryNode, AmplifyShaderEditor","id":52,"pos":[-4584,1680],"params":["Inherit","False","2033.498","1378.691","Comment","17","50","49","44","42","40","38","39","43","41","37","36","35","34","32","31","30","28","ProcessModel","1,1,1,1","0","0"]}
+{"type":"AmplifyShaderEditor.CommentaryNode, AmplifyShaderEditor","id":25,"pos":[-4580.118,-246],"params":["Inherit","False","2846.911","1564.641","Comment","27","65","66","72","71","26","70","24","69","20","21","18","23","22","19","17","64","16","15","102","103","105","106","107","129","130","137","138","Strength","1,1,1,1","0","0"]}
 {"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":101,"pos":[-1101.863,87.0063],"params":["Inherit","False","TrunkBendDirection","-1","True","1","0","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":15,"pos":[-4528,240],"params":["Inherit","False","Property","_WindNoiseSpeed","WindNoiseSpeed","0","0","Create","True","0","0","0","False","0","False","Object","-1","","0","0","0","3","0","1","FLOAT","0"]}
-{"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":129,"pos":[-4432,-72],"params":["Inherit","False","37","PivotOS","1","0","OBJECT","","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":102,"pos":[-4136,104],"params":["Inherit","False","101","TrunkBendDirection","1","0","OBJECT","","False","1","FLOAT3","0"]}
+{"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":129,"pos":[-4432,-72],"params":["Inherit","False","37","PivotOS","1","0","OBJECT","","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.SimpleTimeNode, AmplifyShaderEditor","id":16,"pos":[-4176,240],"params":["Inherit","False","1","0","FLOAT","1","False","5","FLOAT","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4"]}
 {"type":"AmplifyShaderEditor.SwizzleNode, AmplifyShaderEditor","id":103,"pos":[-3856,120],"params":["Inherit","False","FLOAT2","0","2","2","3","1","0","FLOAT3","0,0,0","False","1","FLOAT2","0"]}
 {"type":"AmplifyShaderEditor.ObjectToWorldTransfNode, AmplifyShaderEditor","id":130,"pos":[-4168,-96],"params":["Inherit","False","1","0","FLOAT4","0,0,0,1","False","5","FLOAT4","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4"]}
+{"type":"AmplifyShaderEditor.CommentaryNode, AmplifyShaderEditor","id":52,"pos":[-4584,1680],"params":["Inherit","False","2033.498","1378.691","Comment","16","50","49","44","42","43","41","37","36","35","34","32","31","30","28","133","134","ProcessModel","1,1,1,1","0","0"]}
 {"type":"AmplifyShaderEditor.SwizzleNode, AmplifyShaderEditor","id":105,"pos":[-3696,-56],"params":["Inherit","False","FLOAT2","0","2","2","3","1","0","FLOAT4","0,0,0,0","False","1","FLOAT2","0"]}
 {"type":"AmplifyShaderEditor.SimpleMultiplyOpNode, AmplifyShaderEditor","id":106,"pos":[-3664,136],"params":["Inherit","False","2","2","0","FLOAT2","0,0","False","1","FLOAT","0","False","1","FLOAT2","0"]}
+{"type":"AmplifyShaderEditor.SimpleAddOpNode, AmplifyShaderEditor","id":107,"pos":[-3504,48],"params":["Inherit","False","2","2","0","FLOAT2","0,0","False","1","FLOAT2","0,0","False","1","FLOAT2","0"]}
+{"type":"AmplifyShaderEditor.TextureCoordinatesNode, AmplifyShaderEditor","id":133,"pos":[-4296,2616],"params":["Inherit","False","2","-1","2","","3","2","SAMPLER2D","","False","0","FLOAT2","1,1","False","1","FLOAT2","0,0","False","5","FLOAT2","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4"]}
+{"type":"AmplifyShaderEditor.TextureCoordinatesNode, AmplifyShaderEditor","id":134,"pos":[-4304,2776],"params":["Inherit","False","3","-1","2","","3","2","SAMPLER2D","","False","0","FLOAT2","1,1","False","1","FLOAT2","0,0","False","5","FLOAT2","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4"]}
 {"type":"AmplifyShaderEditor.Vector3Node, AmplifyShaderEditor","id":34,"pos":[-4016,2152],"params":["Inherit","False","Property","_HWBakeSize","HWBakeSize","4","1","[HideInInspector]","Create","True","0","0","0","False","0","False","Object","-1","","0,0,0","0,0,0","0","4","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3"]}
 {"type":"AmplifyShaderEditor.DynamicAppendNode, AmplifyShaderEditor","id":30,"pos":[-3912,1896],"params":["Inherit","False","FLOAT3","4","0","FLOAT","0","False","1","FLOAT","0","False","2","FLOAT","0","False","3","FLOAT","0","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":21,"pos":[-3656,608],"params":["Inherit","False","Property","_BranchBendStrength","_BranchBendStrength","6","1","[HideInInspector]","Create","True","0","0","0","False","0","False","Object","-1","","0","0","0","0","0","1","FLOAT","0"]}
-{"type":"AmplifyShaderEditor.SimpleAddOpNode, AmplifyShaderEditor","id":107,"pos":[-3504,48],"params":["Inherit","False","2","2","0","FLOAT2","0,0","False","1","FLOAT2","0,0","False","1","FLOAT2","0"]}
+{"type":"AmplifyShaderEditor.DynamicAppendNode, AmplifyShaderEditor","id":42,"pos":[-3920,2688],"params":["Inherit","False","FLOAT3","4","0","FLOAT2","0,0","False","1","FLOAT","0","False","2","FLOAT","0","False","3","FLOAT","0","False","1","FLOAT3","0"]}
+{"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":137,"pos":[-3360,88],"params":["Inherit","False","NoiseUV","-1","True","1","0","FLOAT2","0,0","False","1","FLOAT2","0"]}
 {"type":"AmplifyShaderEditor.SimpleMultiplyOpNode, AmplifyShaderEditor","id":32,"pos":[-3696,1936],"params":["Inherit","False","2","2","0","FLOAT3","0,0,0","False","1","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.Vector3Node, AmplifyShaderEditor","id":35,"pos":[-3680,2136],"params":["Inherit","False","Property","_HWBakeMin","HWBakeMin","7","1","[HideInInspector]","Create","True","0","0","0","False","0","False","Object","-1","","0,0,0","0,0,0","0","4","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3"]}
 {"type":"AmplifyShaderEditor.SimpleMultiplyOpNode, AmplifyShaderEditor","id":69,"pos":[-3112,976],"params":["Inherit","False","2","2","0","FLOAT","0","False","1","FLOAT","0.2","False","1","FLOAT","0"]}
-{"type":"AmplifyShaderEditor.NoiseGeneratorNode, AmplifyShaderEditor","id":18,"pos":[-3376,176],"params":["Inherit","False","Simplex2D","True","False","2","0","FLOAT2","0,0","False","1","FLOAT","1","False","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.SimpleMultiplyOpNode, AmplifyShaderEditor","id":41,"pos":[-3688,2504],"params":["Inherit","False","2","2","0","FLOAT3","0,0,0","False","1","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
+{"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":19,"pos":[-4008,440],"params":["Inherit","False","Property","_WindNoiseScale","WindNoiseScale","3","0","Create","True","0","0","0","False","0","False","Object","-1","","0","0","0","20","0","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":138,"pos":[-3536,200],"params":["Inherit","False","137","NoiseUV","1","0","OBJECT","","False","1","FLOAT2","0"]}
 {"type":"AmplifyShaderEditor.SimpleAddOpNode, AmplifyShaderEditor","id":36,"pos":[-3192,2000],"params":["Inherit","False","2","2","0","FLOAT3","0,0,0","False","1","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.SimpleAddOpNode, AmplifyShaderEditor","id":49,"pos":[-3480,2248],"params":["Inherit","False","2","2","0","FLOAT","0","False","1","FLOAT","0","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.VertexColorNode, AmplifyShaderEditor","id":28,"pos":[-4192,1888],"params":["Inherit","False","0","5","COLOR","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4"]}
 {"type":"AmplifyShaderEditor.NegateNode, AmplifyShaderEditor","id":70,"pos":[-2920,904],"params":["Inherit","False","1","0","FLOAT","0","False","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.SimpleAddOpNode, AmplifyShaderEditor","id":43,"pos":[-3376,2440],"params":["Inherit","False","2","2","0","FLOAT3","0,0,0","False","1","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
+{"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":64,"pos":[-3648,528],"params":["Inherit","False","Property","_TrunkBendStrength","_TrunkBendStrength","5","1","[HideInInspector]","Create","True","0","0","0","False","0","False","Object","-1","","0","0","0","0","0","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.NoiseGeneratorNode, AmplifyShaderEditor","id":18,"pos":[-3344,216],"params":["Inherit","False","Simplex2D","True","False","2","0","FLOAT2","0,0","False","1","FLOAT","1","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":37,"pos":[-3032,2008],"params":["Inherit","False","PivotOS","-1","True","1","0","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":50,"pos":[-3344,2280],"params":["Inherit","False","TrunkHeight","-1","True","1","0","FLOAT","0","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":31,"pos":[-3984,2040],"params":["Inherit","False","BranchWeight","-1","True","1","0","FLOAT","0","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.TFHCRemapNode, AmplifyShaderEditor","id":71,"pos":[-2656,888],"params":["Inherit","False","5","0","FLOAT","0","False","1","FLOAT","0","False","2","FLOAT","1","False","3","FLOAT","0","False","4","FLOAT","1","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":26,"pos":[-2208,320],"params":["Inherit","False","BendStrength","-1","True","1","0","FLOAT","0","False","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":44,"pos":[-3184,2472],"params":["Inherit","False","TipOS","-1","True","1","0","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.PosVertexDataNode, AmplifyShaderEditor","id":13,"pos":[-752,-40],"params":["Inherit","False","0","0","5","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4"]}
 {"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":47,"pos":[-719.308,623.9706],"params":["Inherit","False","Constant","_Float0","Float 0","5","0","Create","True","0","0","0","False","0","False","Object","-1","","100","0","0","0","0","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":48,"pos":[-711.5612,735.2422],"params":["Inherit","False","Constant","_Float1","Float 1","5","0","Create","True","0","0","0","False","0","False","Object","-1","","100","0","0","0","0","1","FLOAT","0"]}
@@ -6368,53 +7064,46 @@ Version=19914
 {"type":"AmplifyShaderEditor.Vector3Node, AmplifyShaderEditor","id":14,"pos":[-1440,312],"params":["Inherit","False","Property","_BranchBendDirection","_BranchBendDirection","2","1","[HideInInspector]","Create","True","0","0","0","False","0","False","Object","-1","","0,0,0","0,0,0","0","4","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3"]}
 {"type":"AmplifyShaderEditor.Vector3Node, AmplifyShaderEditor","id":63,"pos":[-1456,104],"params":["Inherit","False","Property","_TrunkBendDirection","_TrunkBendDirection","1","1","[HideInInspector]","Create","True","0","0","0","False","0","False","Object","-1","","0,0,0","0,0,0","0","4","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3"]}
 {"type":"AmplifyShaderEditor.SimpleAddOpNode, AmplifyShaderEditor","id":72,"pos":[-2192,960],"params":["Inherit","False","2","2","0","FLOAT","0","False","1","FLOAT","0","False","1","FLOAT","0"]}
-{"type":"AmplifyShaderEditor.CustomExpressionNode, AmplifyShaderEditor","id":12,"pos":[-328,288],"params":["Inherit","False"," ","3","File","10","True","PositionOS","FLOAT3","0,0,0","In","","Inherit","False","True","DirectionWS","FLOAT3","0,0,0","In","","Inherit","False","True","Strength","FLOAT","0","In","","Inherit","False","True","BranchWeight","FLOAT","0","In","","Inherit","False","True","PivotOS","FLOAT3","0,0,0","In","","Inherit","False","True","TrunkHeight","FLOAT3","0,0,0","In","","Inherit","False","True","TrunkMaxAngleDegrees","FLOAT3","0,0,0","In","","Inherit","False","True","BranchMaxAngleDegrees","FLOAT3","0,0,0","In","","Inherit","False","True","BranchDirectionWS","FLOAT3","0,0,0","In","","Inherit","False","True","BranchStrength","FLOAT","0","In","","Inherit","False","TreeWind","False","False","0","6e41431743b227c48aae800fa09ebea9","False","10","0","FLOAT3","0,0,0","False","1","FLOAT3","0,0,0","False","2","FLOAT","0","False","3","FLOAT","0","False","4","FLOAT3","0,0,0","False","5","FLOAT3","0,0,0","False","6","FLOAT3","0,0,0","False","7","FLOAT3","0,0,0","False","8","FLOAT3","0,0,0","False","9","FLOAT","0","False","1","FLOAT3","0"]}
+{"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":135,"pos":[-776,872],"params":["Inherit","False","Constant","_Float3","Float 3","15","0","Create","True","0","0","0","False","0","False","Object","-1","","120","0","0","0","0","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":136,"pos":[-904,712],"params":["Inherit","False","44","TipOS","1","0","OBJECT","","False","1","FLOAT3","0"]}
+{"type":"AmplifyShaderEditor.CustomExpressionNode, AmplifyShaderEditor","id":12,"pos":[-328,288],"params":["Inherit","False"," ","3","File","12","True","PositionOS","FLOAT3","0,0,0","In","","Inherit","False","True","DirectionWS","FLOAT3","0,0,0","In","","Inherit","False","True","Strength","FLOAT","0","In","","Inherit","False","True","BranchWeight","FLOAT","0","In","","Inherit","False","True","PivotOS","FLOAT3","0,0,0","In","","Inherit","False","True","TrunkHeight","FLOAT3","0,0,0","In","","Inherit","False","True","TrunkMaxAngleDegrees","FLOAT3","0,0,0","In","","Inherit","False","True","BranchMaxAngleDegrees","FLOAT3","0,0,0","In","","Inherit","False","True","BranchDirectionWS","FLOAT3","0,0,0","In","","Inherit","False","True","BranchStrength","FLOAT","0","In","","Inherit","False","True","TipOS","FLOAT3","0,0,0","In","","Inherit","False","True","BranchMaxAngleFromUpDegrees","FLOAT","0","In","","Inherit","False","TreeWind","False","False","0","6e41431743b227c48aae800fa09ebea9","False","12","0","FLOAT3","0,0,0","False","1","FLOAT3","0,0,0","False","2","FLOAT","0","False","3","FLOAT","0","False","4","FLOAT3","0,0,0","False","5","FLOAT3","0,0,0","False","6","FLOAT3","0,0,0","False","7","FLOAT3","0,0,0","False","8","FLOAT3","0,0,0","False","9","FLOAT","0","False","10","FLOAT3","0,0,0","False","11","FLOAT","0","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":73,"pos":[81.89935,353.3363],"params":["Inherit","False","VertexOffset","-1","True","1","0","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.SimpleMultiplyOpNode, AmplifyShaderEditor","id":22,"pos":[-3088,384],"params":["Inherit","False","2","2","0","FLOAT","0","False","1","FLOAT","0.2","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.NegateNode, AmplifyShaderEditor","id":23,"pos":[-2872,320],"params":["Inherit","False","1","0","FLOAT","0","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.TFHCRemapNode, AmplifyShaderEditor","id":20,"pos":[-2656,240],"params":["Inherit","False","5","0","FLOAT","0","False","1","FLOAT","0","False","2","FLOAT","1","False","3","FLOAT","0","False","4","FLOAT","1","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.SimpleAddOpNode, AmplifyShaderEditor","id":24,"pos":[-2392,280],"params":["Inherit","False","2","2","0","FLOAT","0","False","1","FLOAT","0","False","1","FLOAT","0"]}
-{"type":"AmplifyShaderEditor.SimpleAddOpNode, AmplifyShaderEditor","id":43,"pos":[-3376,2440],"params":["Inherit","False","2","2","0","FLOAT3","0,0,0","False","1","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
-{"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":44,"pos":[-3184,2472],"params":["Inherit","False","TipOS","-1","True","1","0","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":54,"pos":[-27.65985,48.09032],"params":["Inherit","False","Constant","_Float2","Float 2","5","0","Create","True","0","0","0","False","0","False","Object","-1","","0.7","0","0","0","0","1","FLOAT","0"]}
-{"type":"AmplifyShaderEditor.SimpleMultiplyOpNode, AmplifyShaderEditor","id":41,"pos":[-3688,2504],"params":["Inherit","False","2","2","0","FLOAT3","0,0,0","False","1","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
-{"type":"AmplifyShaderEditor.VertexIdVariableNode, AmplifyShaderEditor","id":39,"pos":[-4432,2616],"params":["Inherit","False","0","1","INT","0"]}
-{"type":"AmplifyShaderEditor.CustomExpressionNode, AmplifyShaderEditor","id":40,"pos":[-4160,2640],"params":["Inherit","False","Tex.Load(int3(0, vertexID, 0))","4","Create","2","True","VertexID","FLOAT","0","In","","Inherit","False","True","Tex","SAMPLER2D","0","In","","Inherit","False","SampleTipTex","True","False","0","","False","2","0","FLOAT","0","False","1","SAMPLER2D","0","False","1","FLOAT4","0"]}
-{"type":"AmplifyShaderEditor.DynamicAppendNode, AmplifyShaderEditor","id":42,"pos":[-3920,2688],"params":["Inherit","False","FLOAT3","4","0","FLOAT3","0,0,0","False","1","FLOAT","0","False","2","FLOAT","0","False","3","FLOAT","0","False","1","FLOAT3","0"]}
-{"type":"AmplifyShaderEditor.TexturePropertyNode, AmplifyShaderEditor","id":38,"pos":[-4464,2728],"params":["Inherit","True","Property","_Texture0","Texture 0","8","0","Create","True","0","0","0","False","0","False","","None","None","False","white","Auto","Texture2D","False","-1","0","2","SAMPLER2D","0","SAMPLERSTATE","1"]}
 {"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":95,"pos":[1968,-1384],"params":["Inherit","False","92","AmbientOcclusion","1","0","OBJECT","","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":75,"pos":[1984,-1152],"params":["Inherit","False","73","VertexOffset","1","0","OBJECT","","False","1","FLOAT3","0"]}
-{"type":"AmplifyShaderEditor.SamplerNode, AmplifyShaderEditor","id":89,"pos":[1736,-1800],"params":["Inherit","True","Property","_NormalMap","NormalMap","10","1","[Normal]","Create","True","0","0","0","False","0","False","","-1","None","None","True","0","False","bump","Auto","True","Object","-1","Auto","Texture2D","False","8","0","SAMPLER2D","","False","1","FLOAT2","0,0","False","2","FLOAT","0","False","3","FLOAT2","0,0","False","4","FLOAT2","0,0","False","5","FLOAT","1","False","6","FLOAT","0","False","7","SAMPLERSTATE","","False","6","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4","FLOAT3","5"]}
-{"type":"AmplifyShaderEditor.SamplerNode, AmplifyShaderEditor","id":99,"pos":[1680,-1336],"params":["Inherit","True","Property","_ThicknessMap","ThicknessMap","14","0","Create","True","0","0","0","False","0","False","","-1","None","None","True","0","False","white","Auto","False","Object","-1","Auto","Texture2D","False","8","0","SAMPLER2D","","False","1","FLOAT2","0,0","False","2","FLOAT","0","False","3","FLOAT2","0,0","False","4","FLOAT2","0,0","False","5","FLOAT","1","False","6","FLOAT","0","False","7","SAMPLERSTATE","","False","6","COLOR","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4","FLOAT3","5"]}
+{"type":"AmplifyShaderEditor.SamplerNode, AmplifyShaderEditor","id":89,"pos":[1736,-1800],"params":["Inherit","True","Property","_NormalMap","NormalMap","9","1","[Normal]","Create","True","0","0","0","False","0","False","","-1","None","None","True","0","False","bump","Auto","True","Object","-1","Auto","Texture2D","False","8","0","SAMPLER2D","","False","1","FLOAT2","0,0","False","2","FLOAT","0","False","3","FLOAT2","0,0","False","4","FLOAT2","0,0","False","5","FLOAT","1","False","6","FLOAT","0","False","7","SAMPLERSTATE","","False","6","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4","FLOAT3","5"]}
+{"type":"AmplifyShaderEditor.SamplerNode, AmplifyShaderEditor","id":99,"pos":[1680,-1336],"params":["Inherit","True","Property","_ThicknessMap","ThicknessMap","13","0","Create","True","0","0","0","False","0","False","","-1","None","None","True","0","False","white","Auto","False","Object","-1","Auto","Texture2D","False","8","0","SAMPLER2D","","False","1","FLOAT2","0,0","False","2","FLOAT","0","False","3","FLOAT2","0,0","False","4","FLOAT2","0,0","False","5","FLOAT","1","False","6","FLOAT","0","False","7","SAMPLERSTATE","","False","6","COLOR","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4","FLOAT3","5"]}
 {"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":96,"pos":[2008,-1504],"params":["Inherit","False","93","Smoothness","1","0","OBJECT","","False","1","FLOAT","0"]}
-{"type":"AmplifyShaderEditor.SamplerNode, AmplifyShaderEditor","id":98,"pos":[1616,-1568],"params":["Inherit","True","Property","_BNM","BNM","12","1","[Normal]","Create","True","0","0","0","False","0","False","","-1","None","None","True","0","False","bump","Auto","True","Object","-1","Auto","Texture2D","False","8","0","SAMPLER2D","","False","1","FLOAT2","0,0","False","2","FLOAT","0","False","3","FLOAT2","0,0","False","4","FLOAT2","0,0","False","5","FLOAT","1","False","6","FLOAT","0","False","7","SAMPLERSTATE","","False","6","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4","FLOAT3","5"]}
+{"type":"AmplifyShaderEditor.SamplerNode, AmplifyShaderEditor","id":98,"pos":[1616,-1568],"params":["Inherit","True","Property","_BNM","BNM","11","1","[Normal]","Create","True","0","0","0","False","0","False","","-1","None","None","True","0","False","bump","Auto","True","Object","-1","Auto","Texture2D","False","8","0","SAMPLER2D","","False","1","FLOAT2","0,0","False","2","FLOAT","0","False","3","FLOAT2","0,0","False","4","FLOAT2","0,0","False","5","FLOAT","1","False","6","FLOAT","0","False","7","SAMPLERSTATE","","False","6","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4","FLOAT3","5"]}
 {"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":66,"pos":[-3584,720],"params":["Inherit","False","31","BranchWeight","1","0","OBJECT","","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.LerpOp, AmplifyShaderEditor","id":65,"pos":[-3288,552],"params":["Inherit","False","3","0","FLOAT","0","False","1","FLOAT","0","False","2","FLOAT","0","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.DynamicAppendNode, AmplifyShaderEditor","id":17,"pos":[-3848,264],"params":["Inherit","False","FLOAT2","4","0","FLOAT","0","False","1","FLOAT","0","False","2","FLOAT","0","False","3","FLOAT","0","False","1","FLOAT2","0"]}
 {"type":"AmplifyShaderEditor.DynamicAppendNode, AmplifyShaderEditor","id":108,"pos":[2328,-1600],"params":["Inherit","False","FLOAT4","4","0","FLOAT","0","False","1","FLOAT","0","False","2","FLOAT","0","False","3","FLOAT","0","False","1","FLOAT4","0"]}
-{"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":64,"pos":[-3648,528],"params":["Inherit","False","Property","_TrunkBendStrength","_TrunkBendStrength","5","1","[HideInInspector]","Create","True","0","0","0","False","0","False","Object","-1","","0","0","0","0","0","1","FLOAT","0"]}
-{"type":"AmplifyShaderEditor.DiffusionProfileNode, AmplifyShaderEditor","id":100,"pos":[2351.113,-1177.86],"params":["Float","False","Constant","_Float4","Float 4","15","0","Create","True","0","0","0","False","0","False","","5a9a2dc462c7bde4f86d0615a19c2c72","0","False","0","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.DiffusionProfileNode, AmplifyShaderEditor","id":100,"pos":[2351.113,-1177.86],"params":["Float","False","Constant","_Float4","Float 4","14","0","Create","True","0","0","0","False","0","False","","5a9a2dc462c7bde4f86d0615a19c2c72","0","False","0","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":131,"pos":[2507.24,-1620.894],"params":["Inherit","False","Constant","_Float5","Float 5","15","0","Create","True","0","0","0","False","0","False","Object","-1","","0","0","0","0","0","1","FLOAT","0"]}
-{"type":"AmplifyShaderEditor.SamplerNode, AmplifyShaderEditor","id":90,"pos":[216,-464],"params":["Inherit","True","Property","_MaskMap","MaskMap","11","0","Create","True","0","0","0","False","0","False","","-1","None","None","True","0","False","white","Auto","False","Object","-1","Auto","Texture2D","False","8","0","SAMPLER2D","","False","1","FLOAT2","0,0","False","2","FLOAT","0","False","3","FLOAT2","0,0","False","4","FLOAT2","0,0","False","5","FLOAT","1","False","6","FLOAT","0","False","7","SAMPLERSTATE","","False","6","COLOR","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4","FLOAT3","5"]}
-{"type":"AmplifyShaderEditor.SamplerNode, AmplifyShaderEditor","id":88,"pos":[1728,-2008],"params":["Inherit","True","Property","_Albedo","Albedo","9","0","Create","True","0","0","0","False","0","False","","-1","None","None","True","0","False","white","Auto","False","Object","-1","Auto","Texture2D","False","8","0","SAMPLER2D","","False","1","FLOAT2","0,0","False","2","FLOAT","0","False","3","FLOAT2","0,0","False","4","FLOAT2","0,0","False","5","FLOAT","1","False","6","FLOAT","0","False","7","SAMPLERSTATE","","False","6","COLOR","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4","FLOAT3","5"]}
+{"type":"AmplifyShaderEditor.SamplerNode, AmplifyShaderEditor","id":90,"pos":[216,-464],"params":["Inherit","True","Property","_MaskMap","MaskMap","10","0","Create","True","0","0","0","False","0","False","","-1","None","None","True","0","False","white","Auto","False","Object","-1","Auto","Texture2D","False","8","0","SAMPLER2D","","False","1","FLOAT2","0,0","False","2","FLOAT","0","False","3","FLOAT2","0,0","False","4","FLOAT2","0,0","False","5","FLOAT","1","False","6","FLOAT","0","False","7","SAMPLERSTATE","","False","6","COLOR","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4","FLOAT3","5"]}
+{"type":"AmplifyShaderEditor.SamplerNode, AmplifyShaderEditor","id":88,"pos":[1728,-2008],"params":["Inherit","True","Property","_Albedo","Albedo","8","0","Create","True","0","0","0","False","0","False","","-1","None","None","True","0","False","white","Auto","False","Object","-1","Auto","Texture2D","False","8","0","SAMPLER2D","","False","1","FLOAT2","0,0","False","2","FLOAT","0","False","3","FLOAT2","0,0","False","4","FLOAT2","0,0","False","5","FLOAT","1","False","6","FLOAT","0","False","7","SAMPLERSTATE","","False","6","COLOR","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4","FLOAT3","5"]}
 {"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":93,"pos":[560,-240],"params":["Inherit","False","Smoothness","-1","True","1","0","FLOAT","0","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":92,"pos":[544,-352],"params":["Inherit","False","AmbientOcclusion","-1","True","1","0","FLOAT","0","False","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":91,"pos":[544,-472],"params":["Inherit","False","Metallic","-1","True","1","0","FLOAT","0","False","1","FLOAT","0"]}
-{"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":97,"pos":[2408,-1408],"params":["Inherit","False","Property","_ACT","ACT","13","0","Create","True","0","0","0","False","0","False","Object","-1","","0.2","0.2","0","1","0","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.Vector3Node, AmplifyShaderEditor","id":132,"pos":[2354.048,-1760.039],"params":["Inherit","False","Constant","_Vector0","Vector 0","16","0","Create","True","0","0","0","False","0","False","Object","-1","","0,1,0","0,0,0","0","4","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3"]}
-{"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":19,"pos":[-4008,440],"params":["Inherit","False","Property","_WindNoiseScale","WindNoiseScale","3","0","Create","True","0","0","0","False","0","False","Object","-1","","0","0","0","20","0","1","FLOAT","0"]}
-{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":118,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","1","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","META","0","1","META","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","2","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","LightMode=Meta","False","False","0","","0","0","Standard","0","True","0"]}
-{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":119,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","1","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","ShadowCaster","0","2","ShadowCaster","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","0","True","_CullMode","False","True","False","False","False","False","0","False","","False","False","False","False","False","False","False","False","False","True","1","False","","True","3","False","","False","True","0","True","_ZClip","True","1","LightMode=ShadowCaster","False","False","0","","0","0","Standard","0","True","0"]}
-{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":120,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","1","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","SceneSelectionPass","0","3","SceneSelectionPass","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","2","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","LightMode=SceneSelectionPass","False","False","0","","0","0","Standard","0","True","0"]}
-{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":121,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","1","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","DepthOnly","0","4","DepthOnly","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","0","True","_CullMode","False","False","False","False","False","False","False","False","False","True","True","0","True","_StencilRefDepth","255","False","","255","True","_StencilWriteMaskDepth","7","False","","3","False","","0","False","","0","False","","7","False","","3","False","","0","False","","0","False","","False","True","1","False","","False","False","False","True","1","LightMode=DepthOnly","False","False","0","","0","0","Standard","0","True","0"]}
-{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":122,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","1","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","MotionVectors","0","5","MotionVectors","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","0","True","_CullMode","False","False","False","False","False","False","False","False","False","True","True","0","True","_StencilRefMV","255","False","","255","True","_StencilWriteMaskMV","7","False","","3","False","","0","False","","0","False","","7","False","","3","False","","0","False","","0","False","","False","True","1","False","","False","False","False","True","1","LightMode=MotionVectors","False","False","0","","0","0","Standard","0","True","0"]}
-{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":123,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","1","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","TransparentBackface","0","6","TransparentBackface","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","True","3","1","False","","10","False","","0","1","False","","0","False","","False","False","True","3","1","False","","10","False","","0","1","False","","0","False","","False","False","True","3","1","False","","10","False","","0","1","False","","0","False","","False","False","False","True","1","False","","False","False","False","True","True","True","True","True","0","True","_ColorMaskTransparentVelOne","False","True","True","True","True","True","0","True","_ColorMaskTransparentVelTwo","False","False","False","False","False","True","0","True","_ZWrite","True","0","True","_ZTestTransparent","False","False","True","1","LightMode=TransparentBackface","False","False","0","","0","0","Standard","0","True","0"]}
-{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":124,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","1","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","TransparentDepthPrepass","0","7","TransparentDepthPrepass","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","True","1","1","False","","0","False","","0","1","False","","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","True","0","True","_CullMode","False","False","False","False","False","False","False","False","False","True","True","0","True","_StencilRefDepth","255","False","","255","True","_StencilWriteMaskDepth","7","False","","3","False","","0","False","","0","False","","7","False","","3","False","","0","False","","0","False","","False","True","1","False","","False","False","False","True","1","LightMode=TransparentDepthPrepass","False","False","0","","0","0","Standard","0","True","0"]}
-{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":125,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","1","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","TransparentDepthPostpass","0","8","TransparentDepthPostpass","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","True","1","1","False","","0","False","","0","1","False","","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","True","0","True","_CullMode","False","True","False","False","False","False","0","False","","False","False","False","False","False","False","False","False","False","True","1","False","","False","False","False","True","1","LightMode=TransparentDepthPostpass","False","False","0","","0","0","Standard","0","True","0"]}
-{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":126,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","1","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","Forward","0","9","Forward","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","True","3","1","False","","10","False","","0","1","False","","0","False","","False","False","True","1","1","False","","0","True","_DstBlend2","0","1","False","","0","False","","False","False","True","1","1","False","","0","True","_DstBlend2","0","1","False","","0","False","","False","False","False","True","0","True","_CullModeForward","False","False","False","True","True","True","True","True","0","True","_ColorMaskTransparentVelOne","False","True","True","True","True","True","0","True","_ColorMaskTransparentVelTwo","False","False","False","True","True","0","True","_StencilRef","255","False","","255","True","_StencilWriteMask","7","False","","3","False","","0","False","","0","False","","7","False","","3","False","","0","False","","0","False","","False","True","0","True","_ZWrite","True","0","True","_ZTestDepthEqualForOpaque","False","False","True","1","LightMode=Forward","False","False","0","","0","0","Standard","0","True","0"]}
-{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":127,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","1","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","ScenePickingPass","0","10","ScenePickingPass","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","0","True","_CullMode","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","LightMode=Picking","False","False","0","","0","0","Standard","0","True","0"]}
-{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":128,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","1","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","Distortion","0","11","Distortion","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","True","4","1","False","","1","False","","4","1","False","","1","False","","True","1","False","","1","False","","False","False","False","False","False","False","False","False","False","False","False","True","0","True","_CullMode","False","False","False","False","False","False","False","False","False","True","True","0","True","_StencilRefDistortionVec","255","False","","255","True","_StencilWriteMaskDistortionVec","7","False","","3","False","","0","False","","0","False","","0","False","","0","False","","0","False","","0","False","","False","True","2","False","","True","3","False","","False","False","True","1","LightMode=DistortionVectors","False","False","0","","0","0","Standard","0","True","0"]}
-{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":117,"pos":[2712,-1760],"params":["Float","False","True","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","15","Vegetation_Branch","53b46d85872c5b24c8f4f0a1c3fe4c87","True","GBuffer","0","0","GBuffer","38","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Transparent=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","False","False","False","False","False","False","False","False","False","True","True","0","True","_DoubleSidedEnable","False","False","False","False","False","False","False","False","False","True","True","0","True","_StencilRefGBuffer","255","False","","255","True","_StencilWriteMaskGBuffer","7","False","","3","False","","0","False","","0","False","","7","False","","3","False","","0","False","","0","False","","False","False","True","0","True","_ZTestGBuffer","False","False","True","1","LightMode=GBuffer","False","False","0","","0","0","Standard","46","Category","0","0","  Instanced Terrain Normals","1","0","Surface Type","0","0","  Rendering Pass","1","0","  Refraction Model","0","0","    Blending Mode","0","0","    Blend Preserves Specular","0","0","  Back Then Front Rendering","0","0","  Transparent Depth Prepass","0","0","  Transparent Depth Postpass","0","0","  Distortion","0","0","    Distortion Mode","0","0","    Distortion Depth Test","1","0","  ZWrite","0","0","  Z Test","4","0","Double-Sided","1","639312107696115395","Alpha Clipping","1","639312102310777589","  Use Shadow Threshold","0","0","Material Type","0","639312102186039119","  Energy Conserving Specular","1","0","  Transmission","0","639312100428571317","Normal Space","0","0","Receive Decals","1","0","Receive SSR","1","0","Receive SSR Transparent","0","0","Motion Vectors","1","0","  Add Precomputed Velocity","0","0","  Add Custom Velocity","0","0","Specular AA","0","0","Specular Occlusion Mode","1","0","Override Baked GI","0","0","Write Depth","0","0","  Depth Offset","0","0","  Conservative","0","0","GPU Instancing","1","0","LOD CrossFade","0","0","Tessellation","0","0","  Phong","0","0","  Strength","0.5,False,","0","  Type","0","0","  Tess","16,False,","0","  Min","10,False,","0","  Max","25,False,","0","  Edge Length","16,False,","0","  Max Displacement","25,False,","0","Vertex Position","1","0","0","12","True","True","True","True","True","True","False","False","False","True","True","False","False","","True","0"]}
+{"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":97,"pos":[2408,-1408],"params":["Inherit","False","Property","_ACT","ACT","12","0","Create","True","0","0","0","False","0","False","Object","-1","","0.2","0.2","0","1","0","1","FLOAT","0"]}
+{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":118,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","15","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","META","0","1","META","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","2","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","LightMode=Meta","False","False","0","","0","0","Standard","0","True","0"]}
+{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":119,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","15","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","ShadowCaster","0","2","ShadowCaster","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","0","True","_CullMode","False","True","False","False","False","False","0","False","","False","False","False","False","False","False","False","False","False","True","1","False","","True","3","False","","False","True","0","True","_ZClip","True","1","LightMode=ShadowCaster","False","False","0","","0","0","Standard","0","True","0"]}
+{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":120,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","15","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","SceneSelectionPass","0","3","SceneSelectionPass","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","2","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","LightMode=SceneSelectionPass","False","False","0","","0","0","Standard","0","True","0"]}
+{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":121,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","15","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","DepthOnly","0","4","DepthOnly","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","0","True","_CullMode","False","False","False","False","False","False","False","False","False","True","True","0","True","_StencilRefDepth","255","False","","255","True","_StencilWriteMaskDepth","7","False","","3","False","","0","False","","0","False","","7","False","","3","False","","0","False","","0","False","","False","True","1","False","","False","False","False","True","1","LightMode=DepthOnly","False","False","0","","0","0","Standard","0","True","0"]}
+{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":122,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","15","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","MotionVectors","0","5","MotionVectors","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","0","True","_CullMode","False","False","False","False","False","False","False","False","False","True","True","0","True","_StencilRefMV","255","False","","255","True","_StencilWriteMaskMV","7","False","","3","False","","0","False","","0","False","","7","False","","3","False","","0","False","","0","False","","False","True","1","False","","False","False","False","True","1","LightMode=MotionVectors","False","False","0","","0","0","Standard","0","True","0"]}
+{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":123,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","15","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","TransparentBackface","0","6","TransparentBackface","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","True","3","1","False","","10","False","","0","1","False","","0","False","","False","False","True","3","1","False","","10","False","","0","1","False","","0","False","","False","False","True","3","1","False","","10","False","","0","1","False","","0","False","","False","False","False","True","1","False","","False","False","False","True","True","True","True","True","0","True","_ColorMaskTransparentVelOne","False","True","True","True","True","True","0","True","_ColorMaskTransparentVelTwo","False","False","False","False","False","True","0","True","_ZWrite","True","0","True","_ZTestTransparent","False","False","True","1","LightMode=TransparentBackface","False","False","0","","0","0","Standard","0","True","0"]}
+{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":124,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","15","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","TransparentDepthPrepass","0","7","TransparentDepthPrepass","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","True","1","1","False","","0","False","","0","1","False","","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","True","0","True","_CullMode","False","False","False","False","False","False","False","False","False","True","True","0","True","_StencilRefDepth","255","False","","255","True","_StencilWriteMaskDepth","7","False","","3","False","","0","False","","0","False","","7","False","","3","False","","0","False","","0","False","","False","True","1","False","","False","False","False","True","1","LightMode=TransparentDepthPrepass","False","False","0","","0","0","Standard","0","True","0"]}
+{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":125,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","15","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","TransparentDepthPostpass","0","8","TransparentDepthPostpass","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","True","1","1","False","","0","False","","0","1","False","","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","True","0","True","_CullMode","False","True","False","False","False","False","0","False","","False","False","False","False","False","False","False","False","False","True","1","False","","False","False","False","True","1","LightMode=TransparentDepthPostpass","False","False","0","","0","0","Standard","0","True","0"]}
+{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":126,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","15","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","Forward","0","9","Forward","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","True","3","1","False","","10","False","","0","1","False","","0","False","","False","False","True","1","1","False","","0","True","_DstBlend2","0","1","False","","0","False","","False","False","True","1","1","False","","0","True","_DstBlend2","0","1","False","","0","False","","False","False","False","True","0","True","_CullModeForward","False","False","False","True","True","True","True","True","0","True","_ColorMaskTransparentVelOne","False","True","True","True","True","True","0","True","_ColorMaskTransparentVelTwo","False","False","False","True","True","0","True","_StencilRef","255","False","","255","True","_StencilWriteMask","7","False","","3","False","","0","False","","0","False","","7","False","","3","False","","0","False","","0","False","","False","True","0","True","_ZWrite","True","0","True","_ZTestDepthEqualForOpaque","False","False","True","1","LightMode=Forward","False","False","0","","0","0","Standard","0","True","0"]}
+{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":127,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","15","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","ScenePickingPass","0","10","ScenePickingPass","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","0","True","_CullMode","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","LightMode=Picking","False","False","0","","0","0","Standard","0","True","0"]}
+{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":128,"pos":[2712,-1760],"params":["Float","False","False","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","15","New Amplify Shader","53b46d85872c5b24c8f4f0a1c3fe4c87","True","Distortion","0","11","Distortion","0","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Geometry=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","True","4","1","False","","1","False","","4","1","False","","1","False","","True","1","False","","1","False","","False","False","False","False","False","False","False","False","False","False","False","True","0","True","_CullMode","False","False","False","False","False","False","False","False","False","True","True","0","True","_StencilRefDistortionVec","255","False","","255","True","_StencilWriteMaskDistortionVec","7","False","","3","False","","0","False","","0","False","","0","False","","0","False","","0","False","","0","False","","False","True","2","False","","True","3","False","","False","False","True","1","LightMode=DistortionVectors","False","False","0","","0","0","Standard","0","True","0"]}
+{"type":"AmplifyShaderEditor.TemplateMultiPassMasterNode, AmplifyShaderEditor","id":117,"pos":[2712,-1760],"params":["Float","False","True","-1","3","Rendering.HighDefinition.LightingShaderGraphGUI","0","15","Vegetation_Branch","53b46d85872c5b24c8f4f0a1c3fe4c87","True","GBuffer","0","0","GBuffer","38","False","False","False","False","False","False","False","False","False","False","False","False","True","0","False","","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","False","True","1","False","","True","4","RenderPipeline=HDRenderPipeline","RenderType=Opaque=RenderType","Queue=Transparent=Queue=0","ShaderGraphShader=true","True","5","True","10","d3d11","metal","vulkan","xboxone","xboxseries","playstation","ps4","ps5","switch","switch2","0","False","False","False","False","False","False","False","False","False","False","False","False","False","True","True","0","True","_CullMode","False","False","False","False","False","False","False","False","False","True","True","0","True","_StencilRefGBuffer","255","False","","255","True","_StencilWriteMaskGBuffer","7","False","","3","False","","0","False","","0","False","","7","False","","3","False","","0","False","","0","False","","False","False","True","0","True","_ZTestGBuffer","False","False","True","1","LightMode=GBuffer","False","False","0","","0","0","Standard","46","Category","0","0","  Instanced Terrain Normals","1","0","Surface Type","0","0","  Rendering Pass","1","0","  Refraction Model","0","0","    Blending Mode","0","0","    Blend Preserves Specular","0","0","  Back Then Front Rendering","0","0","  Transparent Depth Prepass","0","0","  Transparent Depth Postpass","0","0","  Distortion","0","0","    Distortion Mode","0","0","    Distortion Depth Test","1","0","  ZWrite","0","0","  Z Test","4","0","Double-Sided","1","639312107696115395","Alpha Clipping","1","639312102310777589","  Use Shadow Threshold","0","0","Material Type","0","639312102186039119","  Energy Conserving Specular","1","0","  Transmission","0","639312100428571317","Normal Space","0","0","Receive Decals","1","0","Receive SSR","1","0","Receive SSR Transparent","0","0","Motion Vectors","1","0","  Add Precomputed Velocity","0","0","  Add Custom Velocity","0","0","Specular AA","0","0","Specular Occlusion Mode","1","0","Override Baked GI","0","0","Write Depth","0","0","  Depth Offset","0","0","  Conservative","0","0","GPU Instancing","1","0","LOD CrossFade","0","0","Tessellation","0","0","  Phong","0","0","  Strength","0.5,False,","0","  Type","0","0","  Tess","16,False,","0","  Min","10,False,","0","  Max","25,False,","0","  Edge Length","16,False,","0","  Max Displacement","25,False,","0","Vertex Position","1","0","0","12","True","True","True","True","True","True","False","False","False","True","True","False","False","","True","0"]}
 {"wire":[101,0,63,0]}
 {"wire":[16,0,15,0]}
 {"wire":[103,0,102,0]}
@@ -6422,21 +7111,28 @@ Version=19914
 {"wire":[105,0,130,0]}
 {"wire":[106,0,103,0]}
 {"wire":[106,1,16,0]}
+{"wire":[107,0,105,0]}
+{"wire":[107,1,106,0]}
 {"wire":[30,0,28,1]}
 {"wire":[30,1,28,2]}
 {"wire":[30,2,28,3]}
-{"wire":[107,0,105,0]}
-{"wire":[107,1,106,0]}
+{"wire":[42,0,133,0]}
+{"wire":[42,2,134,1]}
+{"wire":[137,0,107,0]}
 {"wire":[32,0,30,0]}
 {"wire":[32,1,34,0]}
 {"wire":[69,0,21,0]}
-{"wire":[18,0,107,0]}
-{"wire":[18,1,19,0]}
+{"wire":[41,0,34,0]}
+{"wire":[41,1,42,0]}
 {"wire":[36,0,32,0]}
 {"wire":[36,1,35,0]}
 {"wire":[49,0,35,2]}
 {"wire":[49,1,34,2]}
 {"wire":[70,0,69,0]}
+{"wire":[43,0,35,0]}
+{"wire":[43,1,41,0]}
+{"wire":[18,0,138,0]}
+{"wire":[18,1,19,0]}
 {"wire":[37,0,36,0]}
 {"wire":[50,0,49,0]}
 {"wire":[31,0,28,4]}
@@ -6444,6 +7140,7 @@ Version=19914
 {"wire":[71,3,70,0]}
 {"wire":[71,4,69,0]}
 {"wire":[26,0,64,0]}
+{"wire":[44,0,43,0]}
 {"wire":[72,0,71,0]}
 {"wire":[72,1,21,0]}
 {"wire":[12,0,13,0]}
@@ -6456,6 +7153,8 @@ Version=19914
 {"wire":[12,7,48,0]}
 {"wire":[12,8,14,0]}
 {"wire":[12,9,72,0]}
+{"wire":[12,10,136,0]}
+{"wire":[12,11,135,0]}
 {"wire":[73,0,12,0]}
 {"wire":[22,0,64,0]}
 {"wire":[23,0,22,0]}
@@ -6464,14 +7163,6 @@ Version=19914
 {"wire":[20,4,22,0]}
 {"wire":[24,0,20,0]}
 {"wire":[24,1,64,0]}
-{"wire":[43,0,35,0]}
-{"wire":[43,1,41,0]}
-{"wire":[44,0,43,0]}
-{"wire":[41,0,34,0]}
-{"wire":[41,1,42,0]}
-{"wire":[40,0,39,0]}
-{"wire":[40,1,38,0]}
-{"wire":[42,0,40,0]}
 {"wire":[65,0,64,0]}
 {"wire":[65,1,21,0]}
 {"wire":[65,2,66,0]}
@@ -6485,5 +7176,6 @@ Version=19914
 {"wire":[117,8,95,0]}
 {"wire":[117,9,88,4]}
 {"wire":[117,10,97,0]}
+{"wire":[117,11,75,0]}
 ASEEND*/
-//CHKSM=EAA5A32C24C8205AC31B90854BD0E3223A75982E
+//CHKSM=2A97CCC005D824B00BC8A5A4F1B752142D3DFAB5
