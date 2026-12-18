@@ -194,3 +194,40 @@ VegetationController 的 TrunkFreq / TrunkDamp 控制主干，BranchFreq / Branc
 - 用户按老师建议把 Bamboo Courtyard 移入 Room 1，并授权以单个拍摄角度的效果决定最终位置。已对照圆窗、阶墙和室内外机位。Room 1 多个朝向实拍出现前景深阴影、格栅投影或房间外壳入镜，最终把庭院放在室外空地 (79.29, 0, 1.62)。
 - 在 SampleScene 的 Bamboo Courtyard 内，以新 FBX 的灰瓦阶墙替换展示用板墙。156 个网格构件共用原 FBX 网格，墙身改为素白、瓦口与压条使用庭院专用炭灰材质；原四件板墙与墙脚保留为禁用状态。错开部分竹株，保留竹石和蕨类前景。
 - 固定拍摄相机 Bamboo Courtyard/Camera 位于 (78.30, 1.52, -10.00)，旋转 (-4.00°, 7.832°, 0°)，垂直视场角 29.8°。场景已保存，8 个风动控制器启用，新墙网格和材质引用均有效。已核对编辑模式相机实拍 Assets/Screenshots/BambooCourtyard_TiledWall.png（1920×1080）。本次未重烘光照。
+当地时间 2026-12-13 已从 SampleScene 删除根层级的「fbx格式文件 (1)」展示实例（721 个直接子物体）并保存。其余 21 个根物体及直接子物体数量不变，庭院墙体的 156 处网格引用和原 FBX 均保留。
+
+## 当前任务：2026-12-13 会议后续
+
+来源：[陈参的快速会议](https://meeting.tencent.com/cw/lvMwV0E10c)。12 月 15 日核对腾讯会议转写。以下是会上安排，未据此改动或验证 Unity。
+- **优先录全局风视频发老师看**（07:55、01:17:30–01:18:18、01:19:41–01:20:26）。先完善竹庭和全局风，视频明确不带局部风。建议讲解 Pivot、Tip 计算逻辑，能标出两者位置更好。景墙和现有位置获认可，弯曲、回弹和相机问题会上已报告解决，Delay 做过对照，无指定新数值（00:24–06:55）。
+- **竹庭**（08:20–13:25、01:17:30–01:18:18）。给地面灌木按枝条逻辑补风动。地面做轻微起伏，建议用 Unity Terrain，视差贴图可选。微调 SSAO 压暗墙缝，避免竹子过暗。窗户入镜时遮住地形边缘。参考园林竹景摄影微调日光，可保留白天。
+- **全局风**（01:10:14–01:17:28）。让多株之间、同一株不同时刻的风强差异更明显，体现弹簧和延迟。按风向和风速移动世界空间 Noise，风停采样停止移动。开放 UV 缩放与黑白两端风强，扩大当前约 20% 的调制范围。强弱变化曲线可选。
+- **局部风场试验**（47:28–47:50、01:07:19–01:09:23、01:18:20–01:19:39）。先让少量飘落的竹叶粒子受局部风影响，植被支持留后，不要求角色互动。另搭测试场景是王一丞的提议，32 或 64 个风源是容量目标。后续美术资产由陈参继续找。
+
+## 局部风源设计（2026-12-16）
+- 用 VFX Graph 的 GPU 粒子表示局部风源 Vorticle。暂定字段为 float3 position、float radius、float3 axis、float4 strength，保留可选的 float falloff。2026-12-18 用户确认 strength 的 X/Y/Z/W 分别控制经向、纬向、径向、定向，定向风沿归一化 axis，和旋转风共用轴，正负表示方向，可叠加，取消互斥的 Type。
+- 受风对象包括场景中可受风的 GameObject 和 VFX Graph 生成的粒子。首次试验仍按会议安排先看飘落竹叶。
+- **已确认采用方案 A，按需直接计算局部风。** 植被 Shader 和受风粒子通过共享 HLSL 函数 `SampleWind(positionWS)`，在各自的世界空间采样位置叠加 Vorticle 的贡献，得到世界空间风速向量。这样能保留小范围风源的细节，无需预生成整个区域的 3D 风速纹理。当前只在 GPU 端使用局部风，无需 CPU 回读。Vorticle 数据的具体存储、绑定和更新顺序待定，尚未实施。
+
+### 后期优化候选：按枝组共享局部风速（2026-12-18，未实施）
+当前枝叶顶点共用组内 Pivot，但各自计算滚动噪声。接入 Vorticle 后，若 GPU 实测逐顶点重复查询风场开销较大，可用 Compute Shader 每次更新对每株竹子的每个枝组只在其 Pivot 查询一次合成风速，写入 GPU Buffer。顶点着色器按植株和枝组索引读取共享风速，仍逐顶点计算变形。届时需建立索引映射，并对比两种方案的 GPU 耗时。
+
+## Compute Shader 学习计划与进度（2026-12-17）
+
+目标是掌握约七成实用基础，能结合 Vorticle 和竹叶解释 GPU 如何分配计算、存取数据及协调读写。共读 [Catlike Coding — Compute Shaders](https://catlikecoding.com/unity/tutorials/basics/compute-shaders/)。用户按自己的节奏阅读，遇到疑问再一起拆解原文和代码，按需补前置知识，不要求补做前置项目或逐步复刻示例。
+
+1. 精读 Moving Work to the GPU，串起 ComputeBuffer、Kernel、线程组、索引、越界保护和 Dispatch。
+2. 选读 Procedural Drawing，重点看 Retrieving the Positions 和 Variable Resolution，区分容量与有效数量。略读 GPU Function Library，理解多个 Kernel 的选择。
+3. 读完再按需补充结构体布局与 GraphicsBuffer、CPU/GPU 上传与回读、数据竞争与原子操作及同步、VFX Graph 数据共享与执行顺序。用风源更新和竹叶采样检验理解。
+
+**共读进度** 用户已读完 2.1 Drawing Many Meshes 之前的内容，后半篇由助手概述。后续示例以 URP 或 HDRP 为准，跳过 Built-in 专用写法。建议下一步结合 Vorticle 学习结构体布局和 Buffer 绑定，尚未验证掌握程度。
+
+## Vorticle 发射测试（2026-12-18）
+[管理器](Assets/Wind/Scripts/VorticleManager.cs) 的 [Inspector](Assets/Wind/Scripts/Editor/VorticleManagerEditor.cs) 增加 Spawn Vorticle 按钮。使用面板中的 Vorticle 参数调用 SpawnVorticle()，向绑定的 VisualEffect 发送 EmitVorticle。当前 VorticleEmitter.vfx 从事件读取 position、size，Strength 和 Axis 仅在事件支持对应属性时写入。独立编译通过，未验证场景发射效果。
+- Inspector 的 Kill Vorticle 按钮直接调用 KillVorticle()，提交可编辑的 killSourceIDs 列表。RequestKill(int) 向同一列表追加 ID。Play 模式下 LateUpdate 自动提交，上传后清空列表。
+
+## Vorticle 按来源批量清理（2026-12-19）
+
+- [管理器](Assets/Wind/Scripts/VorticleManager.cs) 在运行时用 List<int> 收集请求，LateUpdate 上传给 [VFX Graph](Assets/Wind/ParticleSystems/VorticleEmitter.vfx)。KillSourceIDs 绑定可复用的 Structured GraphicsBuffer，按需扩容，每个 int 4 字节。KillCount 只表示本批有效数量，空批次写 0。发射器暂停或未启用时保留待发请求，管理器停用时清空并释放。
+- Graph 已连接 KillSourceIDs、KillCount 和粒子的 SourceID。[KillVorticles](Assets/Wind/Scripts/KillVorticles.hlsl) 命中时写 attributes.alive = false。
+- 管理器和 Inspector 已用本机 Unity 6.6 程序集独立编译。模拟发射器测试通过，覆盖批量、空帧、复用扩容、暂停和停用恢复。尚未在 Play 中验证真实粒子删除、同 ID 重新发射及跳过模拟时的交付时序。

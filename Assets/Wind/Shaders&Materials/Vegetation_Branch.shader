@@ -474,6 +474,10 @@ Shader "Vegetation_Branch"
 			int _PassValue;
             #endif
 
+			float4x4 unity_CameraProjection;
+			float4x4 unity_CameraInvProjection;
+			float4x4 unity_WorldToCamera;
+			float4x4 unity_CameraToWorld;
 			TEXTURE2D(_Albedo);
 			SAMPLER(sampler_Albedo);
 			TEXTURE2D(_MaskMap);
@@ -852,11 +856,10 @@ Shader "Vegetation_Branch"
 				float3 temp_cast_2 = (100.0).xxx;
 				float3 BranchMaxAngleDegrees12 = temp_cast_2;
 				float3 BranchDirectionWS12 = _BranchBendDirection;
-				float4 transform130 = mul(GetObjectToWorldMatrix(),float4( PivotOS37 , 0.0 ));
-				transform130.xyz = GetAbsolutePositionWS((transform130).xyz);
+				float3 objToWorld139 = GetAbsolutePositionWS( mul( GetObjectToWorldMatrix(), float4( PivotOS37, 1 ) ).xyz );
 				float3 TrunkBendDirection101 = _TrunkBendDirection;
 				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
-				float2 NoiseUV137 = ( (transform130).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
+				float2 NoiseUV137 = ( (objToWorld139).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
 				float simplePerlin2D18 = snoise( NoiseUV137*_WindNoiseScale );
 				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
 				float temp_output_69_0 = ( _BranchBendStrength * 0.2 );
@@ -1369,6 +1372,10 @@ Shader "Vegetation_Branch"
 			int _PassValue;
             #endif
 
+			float4x4 unity_CameraProjection;
+			float4x4 unity_CameraInvProjection;
+			float4x4 unity_WorldToCamera;
+			float4x4 unity_CameraToWorld;
 			TEXTURE2D(_Albedo);
 			SAMPLER(sampler_Albedo);
 			TEXTURE2D(_MaskMap);
@@ -1746,11 +1753,10 @@ Shader "Vegetation_Branch"
 				float3 temp_cast_2 = (100.0).xxx;
 				float3 BranchMaxAngleDegrees12 = temp_cast_2;
 				float3 BranchDirectionWS12 = _BranchBendDirection;
-				float4 transform130 = mul(GetObjectToWorldMatrix(),float4( PivotOS37 , 0.0 ));
-				transform130.xyz = GetAbsolutePositionWS((transform130).xyz);
+				float3 objToWorld139 = GetAbsolutePositionWS( mul( GetObjectToWorldMatrix(), float4( PivotOS37, 1 ) ).xyz );
 				float3 TrunkBendDirection101 = _TrunkBendDirection;
 				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
-				float2 NoiseUV137 = ( (transform130).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
+				float2 NoiseUV137 = ( (objToWorld139).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
 				float simplePerlin2D18 = snoise( NoiseUV137*_WindNoiseScale );
 				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
 				float temp_output_69_0 = ( _BranchBendStrength * 0.2 );
@@ -2201,6 +2207,10 @@ Shader "Vegetation_Branch"
 			int _PassValue;
             #endif
 
+			float4x4 unity_CameraProjection;
+			float4x4 unity_CameraInvProjection;
+			float4x4 unity_WorldToCamera;
+			float4x4 unity_CameraToWorld;
 			TEXTURE2D(_Albedo);
 			SAMPLER(sampler_Albedo);
 
@@ -2521,11 +2531,10 @@ Shader "Vegetation_Branch"
 				float3 temp_cast_2 = (100.0).xxx;
 				float3 BranchMaxAngleDegrees12 = temp_cast_2;
 				float3 BranchDirectionWS12 = _BranchBendDirection;
-				float4 transform130 = mul(GetObjectToWorldMatrix(),float4( PivotOS37 , 0.0 ));
-				transform130.xyz = GetAbsolutePositionWS((transform130).xyz);
+				float3 objToWorld139 = GetAbsolutePositionWS( mul( GetObjectToWorldMatrix(), float4( PivotOS37, 1 ) ).xyz );
 				float3 TrunkBendDirection101 = _TrunkBendDirection;
 				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
-				float2 NoiseUV137 = ( (transform130).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
+				float2 NoiseUV137 = ( (objToWorld139).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
 				float simplePerlin2D18 = snoise( NoiseUV137*_WindNoiseScale );
 				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
 				float temp_output_69_0 = ( _BranchBendStrength * 0.2 );
@@ -2976,6 +2985,10 @@ Shader "Vegetation_Branch"
 			int _PassValue;
             #endif
 
+			float4x4 unity_CameraProjection;
+			float4x4 unity_CameraInvProjection;
+			float4x4 unity_WorldToCamera;
+			float4x4 unity_CameraToWorld;
 			TEXTURE2D(_Albedo);
 			SAMPLER(sampler_Albedo);
 
@@ -3298,11 +3311,10 @@ Shader "Vegetation_Branch"
 				float3 temp_cast_2 = (100.0).xxx;
 				float3 BranchMaxAngleDegrees12 = temp_cast_2;
 				float3 BranchDirectionWS12 = _BranchBendDirection;
-				float4 transform130 = mul(GetObjectToWorldMatrix(),float4( PivotOS37 , 0.0 ));
-				transform130.xyz = GetAbsolutePositionWS((transform130).xyz);
+				float3 objToWorld139 = GetAbsolutePositionWS( mul( GetObjectToWorldMatrix(), float4( PivotOS37, 1 ) ).xyz );
 				float3 TrunkBendDirection101 = _TrunkBendDirection;
 				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
-				float2 NoiseUV137 = ( (transform130).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
+				float2 NoiseUV137 = ( (objToWorld139).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
 				float simplePerlin2D18 = snoise( NoiseUV137*_WindNoiseScale );
 				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
 				float temp_output_69_0 = ( _BranchBendStrength * 0.2 );
@@ -3723,6 +3735,10 @@ Shader "Vegetation_Branch"
 			int _PassValue;
             #endif
 
+			float4x4 unity_CameraProjection;
+			float4x4 unity_CameraInvProjection;
+			float4x4 unity_WorldToCamera;
+			float4x4 unity_CameraToWorld;
 			TEXTURE2D(_Albedo);
 			SAMPLER(sampler_Albedo);
 
@@ -4055,11 +4071,10 @@ Shader "Vegetation_Branch"
 				float3 temp_cast_2 = (100.0).xxx;
 				float3 BranchMaxAngleDegrees12 = temp_cast_2;
 				float3 BranchDirectionWS12 = _BranchBendDirection;
-				float4 transform130 = mul(GetObjectToWorldMatrix(),float4( PivotOS37 , 0.0 ));
-				transform130.xyz = GetAbsolutePositionWS((transform130).xyz);
+				float3 objToWorld139 = GetAbsolutePositionWS( mul( GetObjectToWorldMatrix(), float4( PivotOS37, 1 ) ).xyz );
 				float3 TrunkBendDirection101 = _TrunkBendDirection;
 				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
-				float2 NoiseUV137 = ( (transform130).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
+				float2 NoiseUV137 = ( (objToWorld139).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
 				float simplePerlin2D18 = snoise( NoiseUV137*_WindNoiseScale );
 				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
 				float temp_output_69_0 = ( _BranchBendStrength * 0.2 );
@@ -4550,6 +4565,10 @@ Shader "Vegetation_Branch"
 			int _PassValue;
             #endif
 
+			float4x4 unity_CameraProjection;
+			float4x4 unity_CameraInvProjection;
+			float4x4 unity_WorldToCamera;
+			float4x4 unity_CameraToWorld;
 			TEXTURE2D(_Albedo);
 			SAMPLER(sampler_Albedo);
 
@@ -4874,11 +4893,10 @@ Shader "Vegetation_Branch"
 				float3 temp_cast_2 = (100.0).xxx;
 				float3 BranchMaxAngleDegrees12 = temp_cast_2;
 				float3 BranchDirectionWS12 = _BranchBendDirection;
-				float4 transform130 = mul(GetObjectToWorldMatrix(),float4( PivotOS37 , 0.0 ));
-				transform130.xyz = GetAbsolutePositionWS((transform130).xyz);
+				float3 objToWorld139 = GetAbsolutePositionWS( mul( GetObjectToWorldMatrix(), float4( PivotOS37, 1 ) ).xyz );
 				float3 TrunkBendDirection101 = _TrunkBendDirection;
 				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
-				float2 NoiseUV137 = ( (transform130).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
+				float2 NoiseUV137 = ( (objToWorld139).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
 				float simplePerlin2D18 = snoise( NoiseUV137*_WindNoiseScale );
 				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
 				float temp_output_69_0 = ( _BranchBendStrength * 0.2 );
@@ -5478,6 +5496,10 @@ Shader "Vegetation_Branch"
 			int _PassValue;
             #endif
 
+			float4x4 unity_CameraProjection;
+			float4x4 unity_CameraInvProjection;
+			float4x4 unity_WorldToCamera;
+			float4x4 unity_CameraToWorld;
 			TEXTURE2D(_Albedo);
 			SAMPLER(sampler_Albedo);
 			TEXTURE2D(_MaskMap);
@@ -5864,11 +5886,10 @@ Shader "Vegetation_Branch"
 				float3 temp_cast_2 = (100.0).xxx;
 				float3 BranchMaxAngleDegrees12 = temp_cast_2;
 				float3 BranchDirectionWS12 = _BranchBendDirection;
-				float4 transform130 = mul(GetObjectToWorldMatrix(),float4( PivotOS37 , 0.0 ));
-				transform130.xyz = GetAbsolutePositionWS((transform130).xyz);
+				float3 objToWorld139 = GetAbsolutePositionWS( mul( GetObjectToWorldMatrix(), float4( PivotOS37, 1 ) ).xyz );
 				float3 TrunkBendDirection101 = _TrunkBendDirection;
 				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
-				float2 NoiseUV137 = ( (transform130).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
+				float2 NoiseUV137 = ( (objToWorld139).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
 				float simplePerlin2D18 = snoise( NoiseUV137*_WindNoiseScale );
 				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
 				float temp_output_69_0 = ( _BranchBendStrength * 0.2 );
@@ -6594,6 +6615,10 @@ Shader "Vegetation_Branch"
             int _PassValue;
             #endif
 
+			float4x4 unity_CameraProjection;
+			float4x4 unity_CameraInvProjection;
+			float4x4 unity_WorldToCamera;
+			float4x4 unity_CameraToWorld;
 			TEXTURE2D(_Albedo);
 			SAMPLER(sampler_Albedo);
 
@@ -6765,11 +6790,10 @@ Shader "Vegetation_Branch"
 				float3 temp_cast_2 = (100.0).xxx;
 				float3 BranchMaxAngleDegrees12 = temp_cast_2;
 				float3 BranchDirectionWS12 = _BranchBendDirection;
-				float4 transform130 = mul(GetObjectToWorldMatrix(),float4( PivotOS37 , 0.0 ));
-				transform130.xyz = GetAbsolutePositionWS((transform130).xyz);
+				float3 objToWorld139 = GetAbsolutePositionWS( mul( GetObjectToWorldMatrix(), float4( PivotOS37, 1 ) ).xyz );
 				float3 TrunkBendDirection101 = _TrunkBendDirection;
 				float mulTime16 = _TimeParameters.x * _WindNoiseSpeed;
-				float2 NoiseUV137 = ( (transform130).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
+				float2 NoiseUV137 = ( (objToWorld139).xz + ( (TrunkBendDirection101).xz * mulTime16 ) );
 				float simplePerlin2D18 = snoise( NoiseUV137*_WindNoiseScale );
 				simplePerlin2D18 = simplePerlin2D18*0.5 + 0.5;
 				float temp_output_69_0 = ( _BranchBendStrength * 0.2 );
@@ -7016,16 +7040,16 @@ Shader "Vegetation_Branch"
 }
 /*ASEBEGIN
 Version=19914
-{"type":"AmplifyShaderEditor.CommentaryNode, AmplifyShaderEditor","id":25,"pos":[-4580.118,-246],"params":["Inherit","False","2846.911","1564.641","Comment","27","65","66","72","71","26","70","24","69","20","21","18","23","22","19","17","64","16","15","102","103","105","106","107","129","130","137","138","Strength","1,1,1,1","0","0"]}
+{"type":"AmplifyShaderEditor.CommentaryNode, AmplifyShaderEditor","id":25,"pos":[-4580.118,-246],"params":["Inherit","False","2846.911","1564.641","Comment","27","65","66","72","71","26","70","24","69","20","21","18","23","22","19","17","64","16","15","102","103","105","106","107","129","137","138","139","Strength","1,1,1,1","0","0"]}
 {"type":"AmplifyShaderEditor.RegisterLocalVarNode, AmplifyShaderEditor","id":101,"pos":[-1101.863,87.0063],"params":["Inherit","False","TrunkBendDirection","-1","True","1","0","FLOAT3","0,0,0","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.RangedFloatNode, AmplifyShaderEditor","id":15,"pos":[-4528,240],"params":["Inherit","False","Property","_WindNoiseSpeed","WindNoiseSpeed","0","0","Create","True","0","0","0","False","0","False","Object","-1","","0","0","0","3","0","1","FLOAT","0"]}
 {"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":102,"pos":[-4136,104],"params":["Inherit","False","101","TrunkBendDirection","1","0","OBJECT","","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.GetLocalVarNode, AmplifyShaderEditor","id":129,"pos":[-4432,-72],"params":["Inherit","False","37","PivotOS","1","0","OBJECT","","False","1","FLOAT3","0"]}
 {"type":"AmplifyShaderEditor.SimpleTimeNode, AmplifyShaderEditor","id":16,"pos":[-4176,240],"params":["Inherit","False","1","0","FLOAT","1","False","5","FLOAT","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4"]}
 {"type":"AmplifyShaderEditor.SwizzleNode, AmplifyShaderEditor","id":103,"pos":[-3856,120],"params":["Inherit","False","FLOAT2","0","2","2","3","1","0","FLOAT3","0,0,0","False","1","FLOAT2","0"]}
-{"type":"AmplifyShaderEditor.ObjectToWorldTransfNode, AmplifyShaderEditor","id":130,"pos":[-4168,-96],"params":["Inherit","False","1","0","FLOAT4","0,0,0,1","False","5","FLOAT4","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4"]}
+{"type":"AmplifyShaderEditor.TransformPositionNode, AmplifyShaderEditor","id":139,"pos":[-4024,-112],"params":["Inherit","False","Object","World","False","Fast","True","1","0","FLOAT3","0,0,0","False","5","FLOAT3","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4"]}
 {"type":"AmplifyShaderEditor.CommentaryNode, AmplifyShaderEditor","id":52,"pos":[-4584,1680],"params":["Inherit","False","2033.498","1378.691","Comment","16","50","49","44","42","43","41","37","36","35","34","32","31","30","28","133","134","ProcessModel","1,1,1,1","0","0"]}
-{"type":"AmplifyShaderEditor.SwizzleNode, AmplifyShaderEditor","id":105,"pos":[-3696,-56],"params":["Inherit","False","FLOAT2","0","2","2","3","1","0","FLOAT4","0,0,0,0","False","1","FLOAT2","0"]}
+{"type":"AmplifyShaderEditor.SwizzleNode, AmplifyShaderEditor","id":105,"pos":[-3696,-56],"params":["Inherit","False","FLOAT2","0","2","2","3","1","0","FLOAT3","0,0,0","False","1","FLOAT2","0"]}
 {"type":"AmplifyShaderEditor.SimpleMultiplyOpNode, AmplifyShaderEditor","id":106,"pos":[-3664,136],"params":["Inherit","False","2","2","0","FLOAT2","0,0","False","1","FLOAT","0","False","1","FLOAT2","0"]}
 {"type":"AmplifyShaderEditor.SimpleAddOpNode, AmplifyShaderEditor","id":107,"pos":[-3504,48],"params":["Inherit","False","2","2","0","FLOAT2","0,0","False","1","FLOAT2","0,0","False","1","FLOAT2","0"]}
 {"type":"AmplifyShaderEditor.TextureCoordinatesNode, AmplifyShaderEditor","id":133,"pos":[-4296,2616],"params":["Inherit","False","2","-1","2","","3","2","SAMPLER2D","","False","0","FLOAT2","1,1","False","1","FLOAT2","0,0","False","5","FLOAT2","0","FLOAT","1","FLOAT","2","FLOAT","3","FLOAT","4"]}
@@ -7107,8 +7131,8 @@ Version=19914
 {"wire":[101,0,63,0]}
 {"wire":[16,0,15,0]}
 {"wire":[103,0,102,0]}
-{"wire":[130,0,129,0]}
-{"wire":[105,0,130,0]}
+{"wire":[139,0,129,0]}
+{"wire":[105,0,139,0]}
 {"wire":[106,0,103,0]}
 {"wire":[106,1,16,0]}
 {"wire":[107,0,105,0]}
@@ -7178,4 +7202,4 @@ Version=19914
 {"wire":[117,10,97,0]}
 {"wire":[117,11,75,0]}
 ASEEND*/
-//CHKSM=2A97CCC005D824B00BC8A5A4F1B752142D3DFAB5
+//CHKSM=2752507D0BA5A8D0BABDB4C92028270F551A73B4
