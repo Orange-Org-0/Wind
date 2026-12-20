@@ -1,89 +1,146 @@
 using System.Collections.Generic;
+using Unity.Collections.LowLevel.Unsafe;
 using UnityEngine;
 using UnityEngine.VFX;
 
+[DisallowMultipleComponent]
 public class VorticleManager : MonoBehaviour
 {
+    public static VorticleManager Active { get; private set; }
+
+    const int VorticleCapacity = 16;
+
     [System.Serializable]
-    struct Vorticle
+    [VFXType(VFXTypeAttribute.Usage.GraphicsBuffer)]
+    public struct Vorticle
     {
         public Vector3 position;
         public float size;
         public Vector4 strength;
         public Vector3 Axis;
         public int sourceID;
-        Vorticle (Vector3 position, float size, Vector4 strength, Vector3 Axis, int sourceID)
-        {
-            this.position = position;
-            this.size = size;
-            this.strength = strength;
-            this.Axis = Axis;
-            this.sourceID = sourceID;
-        }
     }
 
-    public VisualEffect vorticleEmitter;
-   
-    [SerializeField] Vorticle vorticle = new Vorticle();
+    [SerializeField] ComputeShader vorticleCompute;
+    [SerializeField] VisualEffect visualizer;
+    public Vorticle vorticle;
+    public List<int> killSourceIDs = new List<int>();
+    readonly List<int> killRequests = new List<int>(VorticleCapacity);
+    readonly List<Vorticle> spawnRequests = new List<Vorticle>(VorticleCapacity);
 
-    [SerializeField] List<int> killSourceIDs = new List<int>();
+    public GraphicsBuffer VorticleBuffer { get; private set; }
+    public GraphicsBuffer AliveCount { get; private set; }
+    GraphicsBuffer spawnBuffer;
     GraphicsBuffer killBuffer;
+    int updateKernel;
 
-    public void SpawnVorticle()
+    void OnEnable()
     {
-        using var data = vorticleEmitter.CreateVFXEventAttribute();
-        data.SetVector3("position", vorticle.position);
-        data.SetFloat("size", vorticle.size);
-        if (data.HasVector4("Strength"))
-            data.SetVector4("Strength", vorticle.strength);
-        if (data.HasVector3("Axis"))
-            data.SetVector3("Axis", vorticle.Axis);
-        if (data.HasInt("SourceID"))
-            data.SetInt("SourceID", vorticle.sourceID);
-        vorticleEmitter.SendEvent("EmitVorticle", data);
+        if (Active && Active != this)
+        {
+            Debug.LogWarning("Multiple VorticleManagers are active. Disabling the new one.", this);
+            enabled = false;
+            return;
+        }
+
+        if (!vorticleCompute || !vorticleCompute.HasKernel("UpdateVorticles"))
+        {
+            Debug.LogError("Assign Vorticle.compute with the UpdateVorticles kernel.", this);
+            enabled = false;
+            return;
+        }
+
+        updateKernel = vorticleCompute.FindKernel("UpdateVorticles");
+        int stride = UnsafeUtility.SizeOf<Vorticle>();
+        VorticleBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, VorticleCapacity, stride);
+        AliveCount = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, sizeof(uint));
+        AliveCount.SetData(new uint[] { 0 });
+        spawnBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, VorticleCapacity, stride);
+        killBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, VorticleCapacity, sizeof(int));
+
+        vorticleCompute.SetBuffer(updateKernel, "VorticleBuffer", VorticleBuffer);
+        vorticleCompute.SetBuffer(updateKernel, "AliveCount", AliveCount);
+        vorticleCompute.SetBuffer(updateKernel, "SpawnBuffer", spawnBuffer);
+        vorticleCompute.SetBuffer(updateKernel, "KillSourceIDs", killBuffer);
+        vorticleCompute.SetInt("Capacity", VorticleCapacity);
+
+        Shader.SetGlobalBuffer("_VorticleBuffer", VorticleBuffer);
+        Shader.SetGlobalBuffer("_AliveCount", AliveCount);
+        if (visualizer)
+        {
+            visualizer.SetGraphicsBuffer("VorticleBuffer", VorticleBuffer);
+            visualizer.SetGraphicsBuffer("AliveCount", AliveCount);
+        }
+
+        Active = this;
     }
 
-    public void KillVorticle()
+    public void RequestSpawn(Vorticle value)
     {
-        if (!vorticleEmitter || !vorticleEmitter.isActiveAndEnabled || vorticleEmitter.pause)
+        if (spawnRequests.Count < VorticleCapacity)
+            spawnRequests.Add(value);
+    }
+
+    public void RequestKill(int sourceID)
+    {
+        if (killRequests.Contains(sourceID))
             return;
 
-        int count = killSourceIDs.Count;
-        if (killBuffer == null || count > killBuffer.count)
+        if (killRequests.Count >= VorticleCapacity)
         {
-            killBuffer?.Release();
-            int capacity = Mathf.NextPowerOfTwo(Mathf.Max(1, count));
-            killBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, capacity, sizeof(int));
-            vorticleEmitter.SetGraphicsBuffer("KillSourceIDs", killBuffer);
+            Debug.LogWarning($"Kill request limit ({VorticleCapacity}) reached. Ignoring sourceID {sourceID}.", this);
+            return;
         }
 
-        if (count > 0)
-            killBuffer.SetData(killSourceIDs);
-
-        vorticleEmitter.SetInt("KillCount", count);
-        killSourceIDs.Clear();
-    }
-
-    public void RequestKill(int killSourceID)
-    {
-        killSourceIDs.Add(killSourceID);
+        killRequests.Add(sourceID);
     }
 
     void LateUpdate()
     {
-        KillVorticle();
+        UpdateVorticles();
+    }
+
+    void UpdateVorticles()
+    {
+        int spawnCount = spawnRequests.Count;
+        if (Active != this || (spawnCount == 0 && killRequests.Count == 0))
+            return;
+
+        if (spawnCount > 0)
+            spawnBuffer.SetData(spawnRequests);
+
+        if (killRequests.Count > 0)
+            killBuffer.SetData(killRequests);
+
+        vorticleCompute.SetInt("KillGroupCount", killRequests.Count);
+        vorticleCompute.SetInt("SpawnCount", spawnCount);
+        vorticleCompute.Dispatch(updateKernel, 1, 1, 1);
+
+        killRequests.Clear();
+        spawnRequests.Clear();
     }
 
     void OnDisable()
     {
-        if (vorticleEmitter && killBuffer != null)
+        if (Active != this)
+            return;
+
+        Shader.SetGlobalBuffer("_VorticleBuffer", (GraphicsBuffer)null);
+        Shader.SetGlobalBuffer("_AliveCount", (GraphicsBuffer)null);
+        if (visualizer)
         {
-            vorticleEmitter.SetInt("KillCount", 0);
-            vorticleEmitter.ResetOverride("KillSourceIDs");
+            visualizer.ResetOverride("VorticleBuffer");
+            visualizer.ResetOverride("AliveCount");
         }
 
-        killBuffer?.Release();
-        killBuffer = null;
-        killSourceIDs.Clear();
+        VorticleBuffer.Release();
+        AliveCount.Release();
+        spawnBuffer.Release();
+        killBuffer.Release();
+        VorticleBuffer = null;
+        AliveCount = null;
+        killRequests.Clear();
+        spawnRequests.Clear();
+        Active = null;
     }
 }

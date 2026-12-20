@@ -1,0 +1,48 @@
+#pragma kernel UpdateVorticles
+
+struct Vorticle
+{
+    float3 position;
+    float size;
+    float4 strength;
+    float3 Axis;
+    int sourceID;
+};
+
+RWStructuredBuffer<Vorticle> VorticleBuffer;
+RWStructuredBuffer<uint> AliveCount;
+StructuredBuffer<Vorticle> SpawnBuffer;
+StructuredBuffer<int> KillSourceIDs;
+uint SpawnCount;
+uint KillGroupCount;
+uint Capacity;
+
+// One writer for the small pool. Replace removed entries with the last live entry.
+[numthreads(1, 1, 1)]
+void UpdateVorticles(uint3 id : SV_DispatchThreadID)
+{
+    uint count = AliveCount[0];
+    for (uint k = 0; k < KillGroupCount; ++k)
+    {
+        int source = KillSourceIDs[k];
+        uint i = 0;
+        while (i < count)
+        {
+            if (VorticleBuffer[i].sourceID == source)
+            {
+                count--;
+                if (i != count)
+                    VorticleBuffer[i] = VorticleBuffer[count];
+            }
+            else
+                i++;
+        }
+    }
+
+    // Spawn after removals so a source can be replaced in one batch.
+    uint accepted = min(SpawnCount, Capacity - count);
+    for (uint j = 0; j < accepted; ++j)
+        VorticleBuffer[count + j] = SpawnBuffer[j];
+
+    AliveCount[0] = count + accepted;
+}

@@ -12952,13 +12952,14 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: ae39e970aa3b8bd4aa66833129596f60, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::VorticleManager
-  vorticleEmitter: {fileID: 1477553179}
+  vorticleCompute: {fileID: 7200000, guid: 6af5167bc45c42d78f7dac888b62a7d3, type: 3}
+  visualizer: {fileID: 1477553179}
   vorticle:
-    position: {x: 1.38, y: 0, z: 0}
+    position: {x: 1.44, y: 0, z: 0}
     size: 1
     strength: {x: 0, y: 0, z: 0, w: 0}
     Axis: {x: 0, y: 0, z: 0}
-    sourceID: 5
+    sourceID: 1
   killSourceIDs: 
 --- !u!4 &565282991
 Transform:
@@ -33360,8 +33361,8 @@ VisualEffect:
       m_Array: []
     m_Int:
       m_Array:
-      - m_Value: 2
-        m_Name: KillCount
+      - m_Value: 1
+        m_Name: KillGroupCount
         m_Overridden: 1
     m_Matrix4x4f:
       m_Array: []

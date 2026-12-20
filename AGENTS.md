@@ -207,7 +207,7 @@ VegetationController 的 TrunkFreq / TrunkDamp 控制主干，BranchFreq / Branc
 ## 局部风源设计（2026-12-16）
 - 用 VFX Graph 的 GPU 粒子表示局部风源 Vorticle。暂定字段为 float3 position、float radius、float3 axis、float4 strength，保留可选的 float falloff。2026-12-18 用户确认 strength 的 X/Y/Z/W 分别控制经向、纬向、径向、定向，定向风沿归一化 axis，和旋转风共用轴，正负表示方向，可叠加，取消互斥的 Type。
 - 受风对象包括场景中可受风的 GameObject 和 VFX Graph 生成的粒子。首次试验仍按会议安排先看飘落竹叶。
-- **已确认采用方案 A，按需直接计算局部风。** 植被 Shader 和受风粒子通过共享 HLSL 函数 `SampleWind(positionWS)`，在各自的世界空间采样位置叠加 Vorticle 的贡献，得到世界空间风速向量。这样能保留小范围风源的细节，无需预生成整个区域的 3D 风速纹理。当前只在 GPU 端使用局部风，无需 CPU 回读。Vorticle 数据的具体存储、绑定和更新顺序待定，尚未实施。
+- **已确认采用方案 A，按需直接计算局部风。** 植被 Shader 和受风粒子通过共享 HLSL 函数 `SampleWind(positionWS)`，在各自的世界空间采样位置叠加 Vorticle 的贡献，得到世界空间风速向量。这样能保留小范围风源的细节，无需预生成整个区域的 3D 风速纹理。当前只在 GPU 端使用局部风，无需 CPU 回读。风源存储和更新见下方模块文档，SampleWind 仍待实现。
 
 ### 后期优化候选：按枝组共享局部风速（2026-12-18，未实施）
 当前枝叶顶点共用组内 Pivot，但各自计算滚动噪声。接入 Vorticle 后，若 GPU 实测逐顶点重复查询风场开销较大，可用 Compute Shader 每次更新对每株竹子的每个枝组只在其 Pivot 查询一次合成风速，写入 GPU Buffer。顶点着色器按植株和枝组索引读取共享风速，仍逐顶点计算变形。届时需建立索引映射，并对比两种方案的 GPU 耗时。
@@ -222,12 +222,12 @@ VegetationController 的 TrunkFreq / TrunkDamp 控制主干，BranchFreq / Branc
 
 **共读进度** 用户已读完 2.1 Drawing Many Meshes 之前的内容，后半篇由助手概述。后续示例以 URP 或 HDRP 为准，跳过 Built-in 专用写法。建议下一步结合 Vorticle 学习结构体布局和 Buffer 绑定，尚未验证掌握程度。
 
-## Vorticle 发射测试（2026-12-18）
-[管理器](Assets/Wind/Scripts/VorticleManager.cs) 的 [Inspector](Assets/Wind/Scripts/Editor/VorticleManagerEditor.cs) 增加 Spawn Vorticle 按钮。使用面板中的 Vorticle 参数调用 SpawnVorticle()，向绑定的 VisualEffect 发送 EmitVorticle。当前 VorticleEmitter.vfx 从事件读取 position、size，Strength 和 Axis 仅在事件支持对应属性时写入。独立编译通过，未验证场景发射效果。
-- Inspector 的 Kill Vorticle 按钮直接调用 KillVorticle()，提交可编辑的 killSourceIDs 列表。RequestKill(int) 向同一列表追加 ID。Play 模式下 LateUpdate 自动提交，上传后清空列表。
+## 模块文档
 
-## Vorticle 按来源批量清理（2026-12-19）
+- [Wind 模块](Assets/Wind/AGENTS.md)：植被及 Vorticle 管理器的接口、GPU 数据布局和调度约定。
 
-- [管理器](Assets/Wind/Scripts/VorticleManager.cs) 在运行时用 List<int> 收集请求，LateUpdate 上传给 [VFX Graph](Assets/Wind/ParticleSystems/VorticleEmitter.vfx)。KillSourceIDs 绑定可复用的 Structured GraphicsBuffer，按需扩容，每个 int 4 字节。KillCount 只表示本批有效数量，空批次写 0。发射器暂停或未启用时保留待发请求，管理器停用时清空并释放。
-- Graph 已连接 KillSourceIDs、KillCount 和粒子的 SourceID。[KillVorticles](Assets/Wind/Scripts/KillVorticles.hlsl) 命中时写 attributes.alive = false。
-- 管理器和 Inspector 已用本机 Unity 6.6 程序集独立编译。模拟发射器测试通过，覆盖批量、空帧、复用扩容、暂停和停用恢复。尚未在 Play 中验证真实粒子删除、同 ID 重新发射及跳过模拟时的交付时序。
+## Vorticle 风源管理（2026-12-20）
+
+- 用户确认保留 position、size、strength、Axis、sourceID，不加速度和寿命。由 Compute Shader 维护紧凑风源列表，VFX Graph 后续只读，用于调试显示和受风粒子。SampleScene 已绑定计算着色器。VorticleEmitter.vfx 已改作只读可视化，SampleScene 的 Manager 已绑定 Visualizer，Single Burst Count 与 Capacity 均为 16。
+- 独立 Unity 6000.6.7f1 工程在 D3D11 上验证了增删、计数、容量和生命周期。尚未在 SampleScene Play 中验证。下一步检查场景可视化、实际 GPU 命令顺序和同帧响应，再接入 SampleWind 与飘落竹叶。目标仍是所有消费者读取同一批完整数据。
+- 未来扩展（暂不实施）：Vorticle 生成后可考虑跟随 Source 更新位置等参数。多涡旋的识别及脱离风源后的行为见 [Wind 模块](Assets/Wind/AGENTS.md#vorticle-未来扩展)。

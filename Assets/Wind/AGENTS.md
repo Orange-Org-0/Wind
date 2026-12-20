@@ -42,3 +42,17 @@
 
 - Noise diagnosis follow-up: user switched Vegetation_Branch to Unlit. Actual graph still routed (Noise,0,0) to Emission and constant gray to Color. Controlled test changed only Color to Noise.xxx and Emission to zero; clear spatial noise appeared with existing world XZ sampling and parameters. Original shader restored byte-for-byte afterward. Screenshot: Assets/Screenshots/bamboo_unlit_noise_color_test.png. Runtime parameter mismatch was considered but not established; do not report it as cause.
 
+
+## Vorticle 风源管理（2026-12-20）
+
+- [VorticleManager](Scripts/VorticleManager.cs) 创建和释放 Buffer。Vorticle 的 position、size、strength、Axis、sourceID 共 48 字节，与 [Vorticle.compute](Scripts/Vorticle.compute) 保持一致。VFXType 保留供只读可视化。容量由 VorticleCapacity 控制，当前 16。OnEnable 统一绑定四个 Buffer 和 Capacity，管理器独占该 Kernel 的绑定。KillSourceIDs 固定容量，RequestKill 按 sourceID 去重，每次 LateUpdate 前最多接受 16 个不同 ID，超出的请求警告并丢弃。每帧最多 Dispatch 一次。
+- RequestSpawn(Vorticle) 和 RequestKill(int) 只入队。Inspector 的 Spawn 按钮提交当前参数，Kill 按钮逐项提交面板 ID，保留输入供重复测试。编辑列表不会提交。仅 LateUpdate 调用 UpdateVorticles() 上传非空请求并 Dispatch，停用时清空队列并释放资源。
+- 单 GPU 线程先按 sourceID 删除旧项，用末尾存活项补空位，再按请求顺序加入新项，超过剩余容量的请求丢弃。索引不稳定。同批同 ID 可重新生成。AliveCount 只在初始化时清零，此后由 GPU 持续维护。
+- Shader 绑定 _VorticleBuffer 和 _AliveCount。VFX 消费者可从 Active.VorticleBuffer、Active.AliveCount 获取引用，管理器重新启用后需重绑。只读 [0, AliveCount[0])。Inspector 可选 Visualizer 引用场景 VisualEffect，Manager 在 OnEnable 绑定 VorticleBuffer 和 AliveCount，OnDisable 在释放前 ResetOverride。VorticleEmitter.vfx 已改作只读显示，旧 CollectVorticles 和 KillVorticles 不参与。
+
+- [VisualizeVorticle](Scripts/VisualizeVorticle.hlsl) 用于世界空间 Update Particle 的 Custom HLSL。传入 VorticleBuffer、AliveCount 和uint bufferIndex（单次生成 16 个粒子时可直接接 spawnIndex）。单位直径球按 2 × size 显示，空槽缩为 0，粒子保留。已在隔离工程检查端口并通过 GPU 数值测试，已用该 Graph 在隔离 HDRP 工程验证属性和管理器启停。原场景显示待验证。
+### Vorticle 未来扩展
+
+- 当前仅支持生成和按 sourceID 成组删除。若需要 Vorticle 在生成后跟随 Source 移动，再设计位置、Axis、size、strength 的持续更新方式。
+- 若一个 Source 生成多个 Vorticle，先区分整组跟随和单个更新。sourceID 只能定位组，删除补位会改变 Buffer 下标。需要单独更新时再考虑稳定标识。
+- 若以后需要 Vorticle 脱离 Source 独立传播，再明确由谁更新状态、Source 禁用后是否保留以及何时销毁。以上均为待评估场景，暂不新增字段、接口或 Buffer。

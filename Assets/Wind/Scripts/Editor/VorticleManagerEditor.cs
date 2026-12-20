@@ -9,14 +9,16 @@ public class VorticleManagerEditor : Editor
         DrawDefaultInspector();
 
         var manager = (VorticleManager)target;
-        var emitter = manager.vorticleEmitter;
-        using (new EditorGUI.DisabledScope(!emitter || !emitter.visualEffectAsset))
+        using (new EditorGUI.DisabledScope(VorticleManager.Active != manager))
         {
             if (GUILayout.Button("Spawn Vorticle"))
-                manager.SpawnVorticle();
+                manager.RequestSpawn(manager.vorticle);
 
             if (GUILayout.Button("Kill Vorticle"))
-                manager.KillVorticle();
+            {
+                foreach (int sourceID in manager.killSourceIDs)
+                    manager.RequestKill(sourceID);
+            }
         }
     }
 }
